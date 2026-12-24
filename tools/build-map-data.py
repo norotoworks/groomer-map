@@ -14,7 +14,7 @@ xs,ys=range(14490,14497),range(6378,6386)
 D=np.zeros((256*len(ys),256*len(xs)))
 for i,x in enumerate(xs):
     for j,y in enumerate(ys):
-        a=np.asarray(Image.open(f'/tmp/dem/{x}_{y}.png').convert('RGB')).astype(float)
+        a=np.asarray(Image.open(f'dem/{x}_{y}.png').convert('RGB')).astype(float)
         D[j*256:j*256+256,i*256:i*256+256]=a[...,0]*256+a[...,1]+a[...,2]/256-32768
 def grid(n,X0=-2700,X1=2700,Y0=-2700,Y1=2700):
     s=(X1-X0)/n
@@ -33,7 +33,7 @@ h=np.sin(alt)*np.cos(sl)+np.cos(alt)*np.sin(sl)*np.cos(az-asp)
 h=np.clip(h,0,1); lo,hi=np.percentile(h,[1,99]); h=np.clip((h-lo)/(hi-lo),0,1)
 c0,c1,c2=np.array([15,28,46]),np.array([30,53,80]),np.array([62,93,126])
 t=h[...,None]; rgb=np.where(t<.55,c0+(c1-c0)*t/.55,c1+(c2-c1)*(t-.55)/.45)
-Image.fromarray(rgb.astype('uint8')).save('/home/user/app/terrain.jpg',quality=80)
+Image.fromarray(rgb.astype('uint8')).save('terrain.jpg',quality=80)
 # contours
 C=[]
 EE=E; a=round((T-2700)/s); In=E[a:N-a,a:N-a]
@@ -80,4 +80,4 @@ print('extent',min(allx),max(allx),min(ally),max(ally),'area',min(area[::2]),max
 print(len(courses),[c[0] for c in courses],len(un),len(lifts),len(pyl)//2)
 M=dict(terrain=T,lat0=LAT0,lon0=LON0,mx=round(MX,3),my=round(MY,3),x0=X0,x1=X1,y0=Y0,y1=Y1,area=area,courses=courses,links=un,lifts=lifts,pylons=pyl,contours=C,demN=135,dem=dem)
 s_='// 地図データ。コース・リフト・支柱: © OpenStreetMap contributors (ODbL), Overture Maps 2026-12-16.0 経由。標高: SRTM (Terrain Tiles)\n// 座標は (lon0,lat0) を原点とする東向き x・北向き y のメートル\nwindow.MAP={\n'+',\n'.join(f'{k}:{json.dumps(v,ensure_ascii=False,separators=(",",":"))}' for k,v in M.items())+'\n};\n'
-open('/home/user/app/map-data.js','w').write(s_); print(len(s_)//1024,'KB')
+open('map-data.js','w').write(s_); print(len(s_)//1024,'KB')
