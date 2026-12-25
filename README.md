@@ -20,6 +20,14 @@
 
 `map-data.js` と `terrain.jpg` は、`tools/build-map-data.py` で作りました。
 
+## 雪上車の諸元と絵
+
+`groomers.js` に、ピステンブーリー300から600までと、大原DF400・DF430の諸元があります。メーカーのカタログ、データシート、取扱説明書から書き写し、機種ごとに出典を付けました。資料に見つからない項目は空けてあります。実際の車両では、銘板と取扱説明書の値を優先してください。
+
+`groomer-*.webp` は、自作の3Dモデルを真上から見た絵です。`tools/render-groomers.py` で作り直せます。
+
+このアプリは、各メーカーの公式のものではありません。
+
 ## 使っているデータ
 
 - コース、リフト、支柱：© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors（ODbL）。Overture Maps 2026-12-16.0 から取得
