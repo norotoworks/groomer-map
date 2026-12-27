@@ -9,6 +9,8 @@ const toLL=(x,y)=>[y/M.my+M.lat0,x/M.mx+M.lon0];
 const pad=n=>String(n).padStart(2,'0');
 const hm=t=>{const d=new Date(t);return d.getHours()+':'+pad(d.getMinutes())};
 const day=t=>{const d=new Date(t);return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`};
+const bytes=v=>v<1e6?Math.ceil(v/1e3)+' KB':(v/1e6).toFixed(1)+' MB';
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const span=ms=>{const m=Math.max(0,Math.round(ms/6e4));return m<60?m+'分':Math.floor(m/60)+'時間'+pad(m%60)+'分'};
 const km=m=>(m/1000).toFixed(m<1e4?2:1),ha=a=>(a/1e4).toFixed(a<1e5?2:1);
 
@@ -19,26 +21,30 @@ const ACC_MAX=25; // これより誤差が大きい測位では塗らない
 /* ---------- 保存（IndexedDB。使えない環境ではメモリだけ） ---------- */
 const db=await0();
 function await0(){
-  let h=null;
-  const open=new Promise(r=>{try{const q=indexedDB.open('assetsu',1);
+  let h=null,wait=null;
+  const open=()=>h?Promise.resolve(h):wait??=new Promise(r=>{try{const q=indexedDB.open('assetsu',1);
     q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore('kv');d.createObjectStore('chunks',{keyPath:'id'}).createIndex('shift','shift')};
-    q.onsuccess=()=>r(h=q.result);q.onerror=()=>r(null)}catch(e){r(null)}});
-  const tx=(s,m,f)=>open.then(()=>h&&new Promise(r=>{try{const t=h.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>{saveFailed();r(undefined)}}catch(e){r(undefined)}}));
-  return{ok:open.then(d=>!!d),get:k=>tx('kv','readonly',s=>s.get(k)),set:(k,v)=>tx('kv','readwrite',s=>s.put(v,k)),
-    putChunk:c=>tx('chunks','readwrite',s=>s.put({id:c.id,shift:c.shift,run:c.run,w:c.w,g:c.g,p:c.p,t:c.t,s:c.s})),
+    q.onsuccess=()=>{h=q.result;h.onclose=()=>{h=null};r(h)};q.onerror=()=>r(null)}catch(e){r(null)}}).finally(()=>{wait=null});
+  const once=(d,s,m,f)=>new Promise((r,x)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>x(t.error)});
+  async function tx(s,m,f){ // ほかのアプリを開いている間に接続が切れることがあるので、一度だけつなぎ直す
+    for(const last of[false,true]){const d=await open();if(!d)return;try{return await once(d,s,m,f)}catch(e){if(e?.name==='DataCloneError')return;if(last||e?.name==='QuotaExceededError'){if(m==='readwrite')saveFailed();return}if(h===d)h=null}}
+  }
+  const plain=c=>({id:c.id,shift:c.shift,run:c.run,w:c.w,g:c.g,p:c.p,t:c.t,s:c.s,...(c.e?{e:1}:{})});
+  return{get:k=>tx('kv','readonly',s=>s.get(k)),set:(k,v)=>tx('kv','readwrite',s=>s.put(v,k)),
+    putChunk:c=>tx('chunks','readwrite',s=>s.put(plain(c))),putChunks:L=>tx('chunks','readwrite',s=>{for(const c of L)s.put(plain(c))}),
     delChunk:id=>tx('chunks','readwrite',s=>s.delete(id)),
     chunks:sh=>tx('chunks','readonly',s=>s.index('shift').getAll(sh))};
 }
 let warned=false;function saveFailed(){if(!warned){warned=true;toast('記録を保存できませんでした。空き容量を確認してください')}}
 
 /* ---------- 状態 ---------- */
-let set={w:5,cw:30,warn:50,sound:true,mode:'auto',lum:5,stands:[],me:''}; // mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名
+let set={w:5,cw:30,warn:50,sound:true,mode:'auto',lum:5,photo:false,stands:[],me:''}; // mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名
 let cp={};        // コースごとの設定 {元の名前:{name,w,skip}}
 let pins=[];      // 危険箇所
 let hist=[];      // 終えた作業の要約
 let shift=null;   // {id,start,stat:{},memo,demo}
 let chunks=[],cur=null,ghost=null;
-let groom=false,run=0,dist=0,runDist=0,extra=0;
+let groom=false,run=0,dist=0,runDist=0,extra=0,made=0; // made:途切れた所を推定でつないだ長さ
 let gps=null,veh=null,lastPt=null,here=-1,muted=null,near=null,watch=null,lock=null,geoErr='';
 let demo=null,real=null;
 let tasks=[];     // 担当コースと要請 {id,type:'course'|'req',c:コース名,text,from,urgent,x,y,t,done}
@@ -105,7 +111,8 @@ function stamp(ax,ay,bx,by,w){
   eachCell(ax,ay,bx,by,w/2,n=>{if(!cov[n]){cov[n]=1;cells++;if(owner[n])C[owner[n]-1].done++}});
 }
 function recover(){ // 記録した線から塗りつぶしと距離を計算し直す
-  cov.fill(0);cells=0;dist=0;extra=0;trav=0;for(const c of C)c.done=0;
+  cov.fill(0);cells=0;dist=0;extra=0;trav=0;made=0;for(const c of C)c.done=0;
+  for(const k of chunks)if(k.e)made+=lenOf(k.p);
   for(const k of chunks)for(let i=2;i<k.p.length;i+=2){if(k.g===0){trav+=Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1]);continue}stamp(k.p[i-2],k.p[i-1],k.p[i],k.p[i+1],k.w);dist+=Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1])}
 }
 const area=()=>cells*CELL*CELL+extra;
@@ -134,6 +141,55 @@ function paint(x,y,on=true){ // on: 圧雪中。止めている間も走った�
 }
 setInterval(()=>{if(cur&&shift&&!shift.demo&&cur.p.length>3)db.putChunk(cur)},5000);
 
+/* ---------- 途切れた区間 ---------- */
+// ほかのアプリを開いている間は、iPhoneがこのアプリの測位を止める。戻ったときに、前後の位置から通った所を推定してつなぐ
+let tail=null,gapQ=null; // tail:圧雪中に最後に測った位置 {x,y,t,v:それまでの速さ}　gapQ:つなぐかどうかを聞いている区間
+const lenOf=p=>{let d=0;for(let i=2;i<p.length;i+=2)d+=Math.hypot(p[i]-p[i-2],p[i+1]-p[i-1]);return d};
+const wait1=s=>s<60?`${Math.round(s)}秒`:`${Math.round(s/60)}分`,near1=d=>d<1000?`約${Math.max(10,Math.round(d/10)*10)} m`:`約${km(d)} km`;
+function onLine(l,x,y){ // 線の上でいちばん近い所。d:始点からの道のり　o:右への離れ　e:離れ
+  let b=null,s=0;
+  for(let i=2;i<l.length;i+=2){const ax=l[i-2],ay=l[i-1],dx=l[i]-ax,dy=l[i+1]-ay,L=Math.hypot(dx,dy);if(!L)continue;
+    const t=clamp(((x-ax)*dx+(y-ay)*dy)/L/L,0,1),ex=x-ax-dx*t,ey=y-ay-dy*t,e=Math.hypot(ex,ey);if(!b||e<b.e)b={d:s+L*t,e,o:(ex*dy-ey*dx)/L};s+=L}
+  return b;
+}
+function route(a,b){ // a から b まで通った所。同じコースの中なら線に沿わせ、それ以外は近いときだけまっすぐ結ぶ
+  const D=Math.hypot(b.x-a.x,b.y-a.y);let q=null;
+  if(D>25)for(const c of C)for(const l of c.lines){const u=onLine(l,a.x,a.y),v=onLine(l,b.x,b.y);if(!u||!v)continue;
+    if(Math.max(u.e,v.e)>cwid(c)/2+12||u.e-Math.abs(u.o)>8||v.e-Math.abs(v.o)>8||Math.abs(v.d-u.d)>D*1.6+30)continue; // コースの外や、線の端から先へはみ出した所では使わない
+    if(!q||u.e+v.e<q.k)q={k:u.e+v.e,l,u,v}}
+  if(!q&&D>200)return null;
+  const n=Math.max(1,Math.round((q?Math.abs(q.v.d-q.u.d):D)/8));let P=[];
+  for(let i=0;i<=n;i++){const f=i/n;if(!q){P.push([a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f]);continue}
+    const[x,y,h]=along(q.l,q.u.d+(q.v.d-q.u.d)*f),o=q.u.o+(q.v.o-q.u.o)*f;P.push([x+Math.cos(h)*o,y-Math.sin(h)*o])}
+  P[0]=[a.x,a.y];P[n]=[b.x,b.y];
+  for(let k=0;k<3;k++)P=P.map((p,i)=>i&&i<n?[(P[i-1][0]+p[0]*2+P[i+1][0])/4,(P[i-1][1]+p[1]*2+P[i+1][1])/4]:p); // 線の角を丸める
+  return P.flat().map(v=>Math.round(v*10)/10);
+}
+function tie(a,b,p){ // 推定した線を、圧雪した線として記録に加える（e を付けて、測った線と見分ける）
+  const T=b.t-a.t,L=lenOf(p),s=[0];let d=0;for(let i=2;i<p.length;i+=2){d+=Math.hypot(p[i]-p[i-2],p[i+1]-p[i-1]);s.push(Math.round(T*d/(L||1)/1000))}
+  const k=box({id:shift.id+'-'+pad(++seq).padStart(6,'0'),shift:shift.id,run:a.run,w:gwid(),g:1,e:1,p,t:a.t,s}),i=chunks.findIndex(q=>q.t>a.t),sh=shift;
+  chunks.splice(i<0?chunks.length:i,0,k);if(!shift.demo)db.putChunk(k);recover();if(a.run===run)runDist+=L;
+  for(const c of C)if(cstat(c)===0&&pct(c)>=3)shift.stat[c.key]=1;saveShift();stale=dirty=true;
+  return()=>{if(shift!==sh)return;chunks=chunks.filter(q=>q!==k);if(!shift.demo)db.delChunk(k.id);recover();if(a.run===run)runDist-=L;stale=dirty=true;hud()};
+}
+function bridge(a,b){ // 圧雪中に測位が途切れて、また取れたとき
+  const D=Math.hypot(b.x-a.x,b.y-a.y),T=(b.t-a.t)/1000;
+  if(D<8){newChunk(a.x,a.y,true);return}if(D>T*8+30)return; // ほとんど動いていない／雪上車では動けない距離なので、測位の飛び
+  const p=route(a,b),L=p&&lenOf(p),r=L/(Math.max(a.v,1)*T),when=`${hm(a.t)}〜${hm(b.t)}`;
+  if(p&&T<=300&&(L<=60||r>=.45&&r<=1.9)){const u=tie(a,b,p);if(T>12)toast(`途切れた${wait1(T)}（${near1(L)}）を、推定の線でつなぎました`,u)}
+  else if(p&&T<=1800&&L<=1500){gapQ={a,b:{x:b.x,y:b.y,t:b.t},p,L,when};dirty=true}
+  else if(T>12)toast(`${when} は記録できませんでした`);
+}
+function gapHud(){const q=!!shift&&!still()&&!ar&&!parked()&&gapQ;$('gap').hidden=!q;if(q){$('gname').textContent=q.when;$('glen').textContent=`途切れ ${near1(q.L)}`}}
+$('gyes').onclick=()=>{const q=gapQ;gapQ=null;const u=tie(q.a,q.b,q.p);hud();toast('推定の線でつなぎました',u)};
+$('gno').onclick=()=>{gapQ=null;dirty=true;hud()};
+const ends1=()=>chunks.filter(k=>k.g!==0).reduce((a,b)=>!a||endOf(b)>endOf(a)?b:a,null);
+function goOn(){ // アプリが読み込み直されたとき、圧雪中だったなら止めずに続ける
+  const k=ends1(),q=k&&{x:k.p.at(-2),y:k.p.at(-1),t:endOf(k),v:k.s?.at(-1)>9?lenOf(k.p)/k.s.at(-1):2.5,run:k.run},h=shift.tail,t=h&&!(q?.t>h.t)?h:q;delete shift.tail; // 隠れたときに残した位置と、最後の線の終わりの、新しい方から続ける
+  if(!shift.groom||!running()||shift.idle||!t||Date.now()-t.t>18e5)return shift.groom=false;
+  tail=t;run=t.run;runDist=chunks.reduce((m,q)=>q.g!==0&&q.run===run?m+lenOf(q.p):m,0);return groom=true;
+}
+
 /* ---------- 測位 ---------- */
 function feed(f){ // f:{x,y,acc,v,h,t}
   const old=veh;gps=f;geoErr='';
@@ -145,8 +201,10 @@ function feed(f){ // f:{x,y,acc,v,h,t}
   if(shift){
     const gap=lastPt?(f.t-lastPt.t)/1000:0,jump=lastPt?Math.hypot(f.x-lastPt.x,f.y-lastPt.y):0;
     if(f.acc>ACC_MAX||gap>12||jump>60)closeChunk();
-    if(parked()&&f.v<1)closeChunk(); // 止まっている間の測位のゆれは、走行として数えない
-    else if(f.acc<=ACC_MAX)paint(f.x,f.y,groom);
+    if(parked()&&f.v<1){closeChunk();tail=null} // 止まっている間の測位のゆれは、走行として数えない
+    else if(f.acc<=ACC_MAX){
+      if(groom&&!cur&&tail)bridge(tail,f);paint(f.x,f.y,groom);
+      const v=tail?.v??2.5;tail=groom?{x:f.x,y:f.y,t:f.t,v:f.v>.6?v+(f.v-v)*.1:v,run}:null}
   }
   lastPt=f;here=courseAt(f.x,f.y);checkPins();hud();dirty=true;
 }
@@ -164,8 +222,10 @@ function stopGPS(){if(watch!=null)navigator.geolocation.clearWatch(watch);watch=
 async function keepAwake(){try{if(navigator.wakeLock&&document.visibilityState==='visible'&&(!lock||lock.released))lock=await navigator.wakeLock.request('screen')}catch(e){lock=null}}
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible'){dirty=true;if(ar?.stream&&!ar.stream.active)openCam();if(shift&&!shift.demo){keepAwake();startGPS()}}
-  else if(cur&&shift&&!shift.demo&&cur.p.length>3)db.putChunk(cur);
+  else keepLast();
 });
+function keepLast(){if(!shift||shift.demo)return;if(cur&&cur.p.length>3)db.putChunk(cur);if(tail)shift.tail=tail;else delete shift.tail;saveShift()} // 隠れている間に閉じられても、続きから始められるようにする
+addEventListener('pagehide',keepLast);
 
 /* ---------- 危険箇所への接近 ---------- */
 let ac=null,beepAt=0,alH=0;
@@ -186,9 +246,9 @@ function checkPins(){
 
 /* ---------- 昼と夜の表示 ---------- */
 const PAL={
-  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2'},
+  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
   // 夜は青い光を使わず、面を暗くする。索道の線と支柱は、暗い地図でも見えるように明るい線で描く
-  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259'}};
+  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
 let K=PAL.day,night=false;
 const LAT=36.9235*Math.PI/180,LON=138.4466; // 野沢温泉。日の出と日の入りの計算に使う
 function sunAlt(t){ // 太陽の高さ（度）
@@ -204,13 +264,48 @@ function applyMode(){
   night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;
 }
 const lightFields=()=>{const[u,d]=sunTimes();return`<div class="seg">${[['auto','自動'],['day','標準'],['night','夜']].map(([k,n])=>`<button data-a="mode" data-v="${k}" aria-pressed="${set.mode===k}">${n}</button>`).join('')}</div><p>${set.mode==='auto'?`日の入りのあと暗くなると「夜」に、朝明るくなると「標準」に変わります。今日の日の出は ${hm(u)}、日の入りは ${hm(d)} です。`:set.mode==='night'?'いつも夜の表示にします。':'いつも標準の表示にします。'}</p>
-  <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>`};
-function lightAct(a,v){if(a==='mode')set.mode=v;else if(a==='lum')set.lum=clamp(set.lum+ +v,1,5);else return false;saveKV('set',set);applyMode();return true}
-function lightSheet(){sheet('画面の明るさ',lightFields(),{short:true});act=(a,v)=>{if(lightAct(a,v))lightSheet()}}
+  <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>
+  <h3>地図の背景</h3><div class="seg">${[['','地形'],['1','航空写真']].map(([k,n])=>`<button data-a="photo" data-v="${k}" aria-pressed="${!!set.photo===!!k}">${n}</button>`).join('')}</div><p id="phinfo">${photoText()}</p>`};
+function lightAct(a,v){if(a==='mode')set.mode=v;else if(a==='lum')set.lum=clamp(set.lum+ +v,1,5);else if(a==='photo'){setPhoto(!!v);return true}else return false;saveKV('set',set);applyMode();return true}
+function lightSheet(){sheet('画面の明るさと背景',lightFields(),{short:true});act=(a,v)=>{if(lightAct(a,v))lightSheet()}}
+
+/* ---------- 航空写真 ---------- */
+// 国土地理院「全国最新写真（シームレス）」を加工したタイル（tools/build-photo.py）。はじめて選んだときに取り込み、あとは圏外でも出せる
+const PHO=window.PHOTO,PSTORE='photo-1',TILE=new Map(PHO.tiles.map(k=>{const[z,x,y]=k.split('_').map(Number),n=2**z,lon=i=>i/n*360-180,lat=j=>Math.atan(Math.sinh(Math.PI*(1-2*j/n)))*180/Math.PI,[x0,y0]=toXY(lat(y+1),lon(x)),[x1,y1]=toXY(lat(y),lon(x+1));return[k,{k,z,x,y,b:[x0,y0,x1,y1],im:null,use:0}]}));
+let have=null,getting=false,lost=false,uses=0,later=0; // have:端末に取り込んだ枚数　getting:取り込み中　lost:電波がなくて途中で止まった
+const kidsOf=t=>[0,1].flatMap(i=>[0,1].map(j=>TILE.get(`${t.z+1}_${2*t.x+i}_${2*t.y+j}`))).filter(Boolean),roots=[...TILE.values()].filter(t=>t.z===13);
+function tileImg(t){ // 読み込んであればその画像、まだなら読み込みを始めて null
+  t.use=++uses;if(t.im||t.wait)return t.im;t.wait=true;const im=new Image();im.src=`photo/${t.k}.webp`;
+  im.decode().then(()=>{t.im=im;const L=[...TILE.values()].filter(q=>q.im);if(L.length>40)L.sort((a,b)=>a.use-b.use).slice(0,L.length-40).forEach(q=>{q.im=null});clearTimeout(later);later=setTimeout(()=>{stale=dirty=true},60)},()=>{}).finally(()=>setTimeout(()=>{t.wait=false},t.im?0:5000));return null;
+}
+function drawPhoto(c,s,V){ // s:1m あたりの画素数　V:描く範囲。細かい写真がない所には、粗い写真を敷く
+  const z=[13,14,15].find(z=>s*39135.76*Math.cos(LAT)/2**z<=1.35)??16,L=[],hit=b=>b[0]<V[2]&&b[2]>V[0]&&b[1]<V[3]&&b[3]>V[1];
+  const full=t=>{if(!hit(t.b))return true;if(t.z<z){const K=kidsOf(t),F=K.map(full);if(K.length===4&&F.every(Boolean))return true}const im=tileImg(t);if(im)L.push([t,im]);return!!im};
+  roots.forEach(full);if(!L.length)return false;L.sort((a,b)=>a[0].z-b[0].z);c.save();c.scale(1,-1);c.imageSmoothingQuality='high';const e=.6/s;
+  for(const[{b},im]of L)c.drawImage(im,b[0],-b[3],b[2]-b[0]+e,b[3]-b[1]+e);
+  for(const[op,col]of[['color',K.photo.tint],['multiply',K.photo.mul]])if(col){c.globalCompositeOperation=op;c.fillStyle=col;c.fillRect(V[0],-V[3],V[2]-V[0],V[3]-V[1])}
+  c.restore();return true;
+}
+const photoText=()=>{const n=TILE.size,mb=bytes(PHO.size);return!self.caches||framed?'':getting?`写真を取り込んでいます。${have||0} / ${n}枚`:have>=n?'写真は取り込み済みで、圏外でも出ます。':lost?`電波のある所で、残りの${n-have}枚を取り込みます。`:have?`写真は${have} / ${n}枚まで取り込んであります。`:`はじめて選んだときに、写真（${mb}）を取り込みます。取り込んだあとは、圏外でも出ます。`};
+function photoHud(){const b=$('photo');b.setAttribute('aria-pressed',!!set.photo);$('phl').textContent=set.photo&&getting?`${Math.floor((have||0)/TILE.size*100)}%`:'写真';if($('phinfo'))$('phinfo').textContent=photoText()}
+async function getPhoto(){ // まだ端末にない写真を取り込む。粗いものから順に
+  if(!self.caches||framed||getting)return;getting=true;lost=false;
+  try{const c=await caches.open(PSTORE),old=new Set((await c.keys()).map(r=>r.url.split('/').pop().replace('.webp',''))),L=[...TILE.keys()].filter(k=>!old.has(k));have=TILE.size-L.length;photoHud();
+    const one=async()=>{for(let k;set.photo&&!lost&&(k=L.shift());){const u=`photo/${k}.webp`;try{const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw 0;await c.put(u,r);have++;photoHud()}catch(e){lost=true}}};
+    await Promise.all([1,2,3,4].map(one));
+  }catch(e){lost=true}
+  getting=false;photoHud();if(set.photo&&have>=TILE.size&&!lost)stale=dirty=true;
+}
+async function countPhoto(){if(!self.caches||framed)return;try{const c=await caches.open(PSTORE);have=(await c.keys()).filter(r=>TILE.has(r.url.split('/').pop().replace('.webp',''))).length}catch(e){}photoHud()}
+function setPhoto(v){
+  const first=v&&self.caches&&!framed&&!(have>=TILE.size);set.photo=v;saveKV('set',set);stale=dirty=true;photoHud();if(v)getPhoto();
+  toast(!v?'背景を地形にしました':first?`航空写真を取り込みます（${bytes(PHO.size)}）`:'背景を航空写真にしました');
+}
+$('photo').onclick=()=>setPhoto(!set.photo);addEventListener('online',()=>{if(set.photo)getPhoto()});
 
 /* ---------- 地図 ---------- */
 const cv=$('map'),g=cv.getContext('2d'),base=document.createElement('canvas'),bg=base.getContext('2d');
-const cam={x:0,y:300,s:.1,rot:0};let vw=0,vh=0,dpr=1,A=[0,0],free=[0,0,0,0],bc=null,dirty=true,stale=true,follow=false,headUp=false,busy=false;
+const cam={x:0,y:300,s:.1,rot:0};let vw=0,vh=0,dpr=1,A=[0,0],free=[0,0,0,0],bc=null,dirty=true,stale=true,shot=false,follow=false,headUp=false,busy=false;
 const terrain=new Image(),relief={};terrain.onload=()=>{stale=dirty=true};terrain.src='terrain.jpg';
 function reliefOf(p){ // 地形の陰影を、配色に合わせて染める
   if(relief.p===p)return relief.c;const c=document.createElement('canvas'),x=c.getContext('2d');c.width=terrain.width;c.height=terrain.height;x.drawImage(terrain,0,0);
@@ -227,8 +322,9 @@ function resize(){
   stale=dirty=true;room();
 }
 function room(){ // 狭い画面に警告が出たら、拡大と縮小から順に隠して、シャットダウンと重ならないようにする
-  const t=$('tools'),Q=['power','quick'].map(i=>$(i).getBoundingClientRect());t.classList.remove('slim','gone');
-  for(const c of['slim','gone']){const a=t.getBoundingClientRect();if(!a.width||!Q.some(q=>q.width&&q.bottom+6>a.top&&q.top<a.bottom&&q.right+4>a.left&&q.left<a.right))break;t.classList.add(c)}
+  const t=$('tools'),p=$('photo'),box=e=>e.getBoundingClientRect(),over=(a,q)=>a.width&&q.width&&q.bottom+6>a.top&&q.top<a.bottom&&q.right+4>a.left&&q.left<a.right;t.classList.remove('slim','gone');p.classList.remove('gone');if(over(box(p),box(foot())))p.classList.add('gone');
+  const Q=['power','quick','photo'].map(i=>box($(i)));
+  for(const c of['slim','gone']){if(!Q.some(q=>over(box(t),q)))break;if(c==='gone'&&over(box(t),Q[2])){p.classList.add('gone');Q.pop();if(!Q.some(q=>over(box(t),q)))break}t.classList.add(c)} // 写真の切り替えは、画面の明るさの中からもできる
 }
 addEventListener('resize',resize);
 const toScr=(x,y)=>{const u=(x-cam.x)*cam.s,v=-(y-cam.y)*cam.s,c=Math.cos(cam.rot),s=Math.sin(cam.rot);return[A[0]+u*c-v*s,A[1]+u*s+v*c]};
@@ -237,6 +333,7 @@ function fit(b,m=24){const tw=$('tools').hidden?0:62,w=free[2]-free[0]-2*m-tw,h=
 const reach=()=>Math.max(...[[0,0],[vw,0],[0,vh],[vw,vh]].map(p=>Math.hypot(p[0]-A[0],p[1]-A[1])));
 function groove(c,k,px){ // 圧雪の筋（コーデュロイ）
   k.path??=pathOf([k.p]);c.lineJoin='round';c.lineCap='butt';
+  if(k.e){c.setLineDash([k.w*.5,k.w*.32]);c.lineWidth=k.w;c.strokeStyle=K.snow;c.stroke(k.path);c.setLineDash([]);return} // 推定でつないだ所
   const s=(w,col)=>{c.lineWidth=k.w*w;c.strokeStyle=col;c.stroke(k.path)};
   if(px>5)s(1.1,K.edge);
   s(1,K.snow);
@@ -248,21 +345,22 @@ function render(){
   c.setTransform(1,0,0,1,0,0);c.fillStyle=K.bg;c.fillRect(0,0,n,n);
   c.setTransform(s,0,0,-s,n/2-cam.x*s,n/2+cam.y*s);
   if(terrain.width){c.save();c.scale(1,-1);c.imageSmoothingQuality='high';c.drawImage(reliefOf(K),-M.terrain,-M.terrain,2*M.terrain,2*M.terrain);c.restore()}
+  const X=set.photo&&drawPhoto(c,s,V)?K.photo:K;shot=X!==K; // X:背景に合わせた色
   c.lineJoin=c.lineCap='round';const u=1/cam.s;
-  for(const[z,p]of contours){const big=z%100===0;if(!big&&cam.s<.16)continue;c.lineWidth=(big?1.1:.7)*u;c.strokeStyle=big?K.c1:K.c2;c.stroke(p)}
+  if(!shot)for(const[z,p]of contours){const big=z%100===0;if(!big&&cam.s<.16)continue;c.lineWidth=(big?1.1:.7)*u;c.strokeStyle=big?K.c1:K.c2;c.stroke(p)}
   c.lineWidth=1.2*u;c.setLineDash([7*u,6*u]);c.strokeStyle=K.bound;c.stroke(areaP);c.setLineDash([]);
   c.strokeStyle=K.link;c.lineWidth=Math.max(10,3*u);c.stroke(linkP);
   const mine=new Set(tasks.filter(t=>t.type==='course'&&!t.done).map(t=>t.c));
   for(const k of C){const st=cstat(k),w=Math.max(cwid(k),4*u);c.lineWidth=w;const duty=mine.has(k.key)&&!past;
-    if(k.poly){c.fillStyle=st===3?K.skipF:st===2?K.done:st===1?K.doing:K.todo;c.fill(k.path);c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:K.poly;c.stroke(k.path);continue}
+    if(k.poly){c.fillStyle=st===3?K.skipF:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path);c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:K.poly;c.stroke(k.path);continue}
     if(st===3){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.path);c.setLineDash([]);continue}
-    c.strokeStyle=st===2?K.done:st===1?K.doing:K.todo;c.stroke(k.path);
+    c.strokeStyle=st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path);
     if(duty){c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])}}
   const hit=k=>k.bb[0]<V[2]&&k.bb[2]>V[0]&&k.bb[1]<V[3]&&k.bb[3]>V[1];
   if(ghost&&!past&&!pick)for(const k of ghost)if(k.g!==0&&hit(k)){k.path??=pathOf([k.p]);c.lineCap='butt';c.lineWidth=k.w;c.strokeStyle=K.ghost;c.stroke(k.path)}
   if(past){for(const k of past.ch){k.n=upTo(k,past.T);if(k.n>1&&hit(k))track(c,k.n*2===k.p.length?k:{g:k.g,w:k.w,p:k.p.slice(0,k.n*2)})}}
   else for(const k of pick?.ch||chunks)if(k.p.length>3&&hit(k))track(c,k);
-  c.lineCap='round';c.strokeStyle=K.lift;c.lineWidth=1.6*u;c.stroke(liftP);
+  c.lineCap='round';c.strokeStyle=X.lift;c.lineWidth=1.6*u;c.stroke(liftP);
   if(cam.s>.35){c.fillStyle=K.dark;c.strokeStyle=K.pyl;c.lineWidth=1.2*u;const q=Math.max(1.2,3.2*u);for(let i=0;i<M.pylons.length;i+=2){c.beginPath();c.rect(M.pylons[i]-q,M.pylons[i+1]-q,2*q,2*q);c.fill();c.stroke()}}
   stale=false;
 }
@@ -283,6 +381,7 @@ function frame(){
   g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
   const F='-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif';
   if(edit)drawEdit();if(pick)drawPick();else if(shift?.rec&&!past)drawRec();
+  if(gapQ&&shift&&!still()){g.beginPath();trace(gapQ.p);g.setLineDash([9,7]);for(const[w,c]of[[7,K.halo],[3.4,K.warn]]){g.lineWidth=w;g.strokeStyle=c;g.stroke()}g.setLineDash([])}
   if(veh&&shift&&!past){const q=toScr(veh.dx,veh.dy);used.push([q[0]-46,q[1]-46,q[0]+46,q[1]+46])}
   const PP=past?past.s.pins:pins;used.push([0,free[3]-40,250,free[3]]);
   for(const p of PP){const q=toScr(p.x,p.y);used.push([q[0]-19,q[1]-46,q[0]+19,q[1]])}
@@ -302,7 +401,7 @@ function frame(){
   const u=[10,20,50,100,200,500,1000].find(v=>v*cam.s>56)||1000,L=u*cam.s,sx=14+parseFloat(getComputedStyle(foot()).paddingLeft||0)-10,sy=free[3]-16;
   g.strokeStyle=K.halo;g.lineWidth=5;g.beginPath();g.moveTo(sx,sy);g.lineTo(sx+L,sy);g.stroke();g.strokeStyle=K.txt;g.lineWidth=2;g.stroke();
   g.textAlign='left';g.font=`600 13px ${F}`;g.lineWidth=4;g.strokeStyle=K.halo;const lt=u<1000?u+' m':'1 km';g.strokeText(lt,sx,sy-12);g.fillStyle=K.txt;g.fillText(lt,sx,sy-12);
-  g.font=`500 10px ${F}`;g.lineWidth=3;const at='© OpenStreetMap contributors';g.strokeText(at,sx+L+10,sy);g.fillStyle=K.txt3;g.fillText(at,sx+L+10,sy);
+  g.font=`500 10px ${F}`;g.lineWidth=3;g.fillStyle=K.txt3;['© OpenStreetMap contributors',...(shot?['写真：国土地理院']:[])].forEach((t,i)=>{g.strokeText(t,sx+L+10,sy-13*i);g.fillText(t,sx+L+10,sy-13*i)});
 }
 const pastCar=()=>{const c=past.s.cars?.find(c=>c.eng.some(e=>e.on<=past.T&&(!e.off||e.off>=past.T)));return c&&fleet.find(m=>m.name===c.name)||{}};
 function flag(t){const q=toScr(t.x,t.y);g.save();g.translate(q[0],q[1]);g.fillStyle=K.txt;g.strokeStyle=K.onS;g.lineWidth=2.5;g.beginPath();g.moveTo(0,0);g.lineTo(-7,-11);g.arc(0,-26,17,2.0,1.14);g.closePath();g.fill();g.stroke();g.fillStyle=t.urgent?K.red:K.onS;g.textAlign='center';g.font='800 17px -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif';g.fillText('要',0,-26);g.restore()}
@@ -376,7 +475,7 @@ $('compass').onclick=()=>{if(still()){cam.rot=0;dirty=true;return}headUp=!headUp
 
 /* ---------- 画面上部と下部 ---------- */
 function hud(){
-  nextTask();aimHud();recHud();if(!shift)return;const c=here>=0?C[here]:null,w=!shift.demo&&(!gps||Date.now()-gps.t>10000);
+  nextTask();aimHud();recHud();gapHud();if(!shift)return;const c=here>=0?C[here]:null,w=!shift.demo&&(!gps||Date.now()-gps.t>10000);
   $('cname').textContent=c?cname(c):veh?'コース外':'位置を待っています';$('cprog').style.visibility=c?'visible':'hidden';
   $('cbar').style.width=(c?pct(c):0)+'%';$('cpct').textContent=c?pct(c)+'%':'';
   $('spd').textContent=gps&&!w?Math.round(gps.v*3.6):'–';const e=veh?elev(veh.x,veh.y):null;$('ele').textContent=e==null?'–':Math.round(e);
@@ -398,7 +497,7 @@ function hud(){
 setInterval(()=>{if(shift&&!shift.demo){hud();dirty=true}},3000);
 setInterval(applyMode,60000);document.addEventListener('visibilitychange',applyMode);$('light').onclick=lightSheet;
 $('notice').onclick=e=>{const a=e.target.dataset.a;if(a==='enddemo')endDemo();if(a==='due'){const k=e.target.dataset.v;(shift.ack??={})[k]=mstat(k).lv;saveShift();hud()}if(a==='regps'){geoErr='';startGPS();hud()}};
-function setGroom(v){if(v===groom)return;closeChunk();groom=v;run=Date.now();if(v){runDist=0;lastPt=null;if(gps&&(shift.demo||Date.now()-gps.t<4000)&&gps.acc<=ACC_MAX)paint(gps.x,gps.y)}else if(gps&&gps.acc<=ACC_MAX)paint(gps.x,gps.y,false);if(shift){shift.groom=v;saveShift()}hud();dirty=true}
+function setGroom(v){if(v===groom)return;closeChunk();groom=v;run=Date.now();tail=null;if(v){runDist=0;lastPt=null;if(gps&&(shift.demo||Date.now()-gps.t<4000)&&gps.acc<=ACC_MAX)paint(gps.x,gps.y)}else if(gps&&gps.acc<=ACC_MAX)paint(gps.x,gps.y,false);if(shift){shift.groom=v;saveShift()}hud();dirty=true}
 $('main').onclick=()=>{unlock();if(!shift)return;setGroom(!groom)};
 $('aok').onclick=()=>{if(near){muted=near.id;checkPins()}};
 let tt=0,undo=null;
@@ -537,7 +636,7 @@ function meterForm(k){ // k h:今のアワメーター　g,o:整備したとき�
     toast(`${MK[k]}を記録しました`,()=>{mach[k]=o;mach.log=mach.log.filter(x=>x!==e);saveMach();if(!$('sheet').hidden&&tab==='mach'&&!$('tabs').hidden)menu(true)})};
 }
 /* 給油。スタンドを登録してあれば、どこで入れたかも選ぶ */
-const fuelRows=(L,all)=>`<ul class="list">${L.map(f=>`<li class="fld"><span>${hm(f.t)}　${fText(f)}<small>${f.p?esc(f.p):stands().length?'<b class="lv2">スタンドを選んでいません</b>':''}</small></span><button data-a="fe" data-v="${all.indexOf(f)}">直す</button></li>`).join('')}</ul>`;
+const fuelRows=(L,all)=>`<ul class="list">${L.map(f=>`<li class="fld"><span>${f.t?hm(f.t)+'　':''}${fText(f)}<small>${f.p?esc(f.p):stands().length?'<b class="lv2">スタンドを選んでいません</b>':''}</small></span><button data-a="fe" data-v="${all.indexOf(f)}">直す</button></li>`).join('')}</ul>`;
 function fuelForm(o){ // o.L:記録の一覧　o.v,o.name:車両　o.e:直す記録（なければ追加）　o.t:追加する記録の時刻　o.rows:下に並べる記録　o.save:保存　o.edit:並べた記録を直す　o.done:終えたあと　o.list:一覧の画面
   const e=o.e,S=stands();let p=e?.p||'';
   sheet((e?'給油の記録を直す':'給油')+(o.name?`　${o.name}`:''),`${S.length?`<div class="stands" role="radiogroup" aria-label="スタンド">${S.map(q=>`<button role="radio" aria-checked="${q.n===p}" data-a="st" data-v="${esc(q.n)}"><b>${esc(q.n)}</b>${q.p&&q.p!==q.n?`<small>${esc(q.p)}</small>`:''}</button>`).join('')}</div>`:''}${numIn('fv','給油量',e?.l||'','L')}<div id="fad" hidden>${numIn('fa','アドブルー',e?.a||'','L')}</div><p id="minfo"></p><button class="pri wide" data-a="ok">記録する</button>${e?'<button class="danger wide" data-a="del">この記録を消す</button>':''}${S.length?'':'<button class="link wide" data-a="reg">スタンドを登録して、選べるようにする</button>'}${o.rows?.length?`<h3>今日の給油</h3>${fuelRows(o.rows,o.L)}`:''}`,{short:true});
@@ -729,11 +828,11 @@ function layout(){
   if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize()}
 function whole(){fit([-2300,-1850,2300,2350],14)}
 function begin(){
-  unlock();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=null;groom=false;recover();saveShift();
+  unlock();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=null;groom=false;recover();saveShift();
   layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
   const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift!==s||chunks.length>1)return;chunks.forEach(k=>db.delChunk(k.id));db.set('shift',null);leave()});
 }
-function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=null;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
+function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=null;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
 function goLive(){startGPS();keepAwake();const w=setInterval(()=>{if(!shift||shift.demo)clearInterval(w);else if(veh){clearInterval(w);setFollow(true)}},300)}
 async function finish(){
   aim=null;setGroom(false);closeChunk();(shift.f??={}).name||=me();const s=summary();if(shift.demo){endDemo();openReport(s);return}
@@ -749,15 +848,16 @@ function coursesBy(){ // 車両ごとに、圧雪したコースの名前を走�
   return o;
 }
 function summary(){const by=n=>C.filter(c=>cstat(c)===n).map(c=>cname(c)+(n===1?`（${pct(c)}%）`:''));
-  const I=shift.idle?[...shift.idles,{k:shift.idle.k,t:shift.idle.t,to:inow(),v:eng().v}]:shift.idles,last=hist[0]?.end||0,mt=m=>m.log.filter(e=>e.now&&e.t>last).map(({k,h})=>({k,h}));
+  const I=shift.idle?[...shift.idles,{k:shift.idle.k,t:shift.idle.t,to:inow(),v:eng().v}]:shift.idles,last=hist.find(h=>!h.man)?.end||0,mt=m=>m.log.filter(e=>e.now&&e.t>last).map(({k,h})=>({k,h}));
   const ws=I.find(i=>i.k==='start')?.to??shift.start,we=shift.we??(running()?Date.now():eng().off),crs=coursesBy();
   return{id:shift.id,start:shift.start,end:shift.we&&eng().off||Date.now(),ws,we:Math.max(ws,we),demo:!!shift.demo,
     cars:[...used().map(u=>{const m=car(u.v),E=legs(u.v),rd=u.was?.rd??u.was?.at;return{v:u.v,name:m.name,kind:kindOf(m),pre:preOf(m),side:sideOf(m),ww:m.ww,crs:crs[u.v]||[],eng:E,idles:I.filter(i=>i.v===u.v),run:runMs(E),m0:u.m0,m1:u.m1,...(!u.typed&&u.m0!=null&&u.m1==null&&E[0].on-rd>2*864e5?{rd}:{}),fuel:fuelOf(u.v),maint:mt(m),due:dues(1,m).map(d=>`${MK[d.k]}　${d.t}`)}}),
       ...fleet.filter(m=>!legs(m.id).length&&mt(m).length).map(m=>({name:m.name,eng:[],maint:mt(m)}))],
-    dist,trav,area:area(),done:by(2),doing:by(1),memo:shift.memo,f:shift.f??={},stands:stands(),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),
+    dist,trav,...(made>1?{made:Math.round(made)}:{}),area:area(),done:by(2),doing:by(1),memo:shift.memo,f:shift.f??={},stands:stands(),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),
     duty:tasks.filter(t=>t.type==='course').map(t=>t.c),tasks:sorted().map(t=>({type:t.type,title:ttitle(t),from:t.from||'',urgent:!!t.urgent,done:t.done||null,pct:t.type==='course'&&courseOf(t)?pct(courseOf(t)):null})),
     pins:pins.map(p=>({k:p.k,note:p.note||'',t:p.t,x:p.x,y:p.y}))}}
 function report(s){
+  if(s.man)return manText(s);
   const ws=s.ws??s.start,we=s.we??s.end,L=[`圧雪日報${s.demo?'（見本）':''} ${day(s.start)}`],f=s.f||{};
   if(f.wx?.length||f.wo)L.push(`天気 ${[...f.wx||[],f.wo].filter(Boolean).join('、')}`);if(f.in||f.out)L.push(`勤務 ${noz(f.in)||'未入力'} 出勤、${noz(f.out)||'未入力'} 退勤`);
   for(const c of s.cars||[]){
@@ -769,7 +869,7 @@ function report(s){
       const F=c.fuel,at=x=>hm(x.t)+(x.p?' '+x.p:'');L.push(`給油量 ${!F.length?'なし':F.length===1?`${fText(F[0])}（${at(F[0])}）`:`${litres(F)} L（${F.map(x=>`${at(x)} ${fText(x)}`).join('、')}）`}`)}
     if(c.maint.length)L.push(`整備 ${c.maint.map(e=>`${MK[e.k]}（${h1(e.h)} h）`).join('、')}`);if(c.due?.length)L.push(...c.due.map(d=>`次の整備 ${d}`));
     if(c.eng.length){const K=chkOf(s,c),n=K.filter(k=>k.ok).length,rec=perOf(s,c).rec?.trim();if(n)L.push(`日常点検 ${n}項目を確認`);L.push(...K.flatMap((k,i)=>k.p||k.q||k.w?[`・${NP.CHK[i]}　${[k.p,k.q,k.w].filter(Boolean).join('　')}`]:[]));if(rec)L.push(`点検整備記録：${rec}`)}L.push('')}
-  L.push(`作業時間 ${hm(ws)}〜${hm(we)}（${span(we-ws)}）`,`圧雪距離 ${km(s.dist)} km、面積 約${ha(s.area)} ha`);
+  L.push(`作業時間 ${hm(ws)}〜${hm(we)}（${span(we-ws)}）`,`圧雪距離 ${km(s.dist)} km、面積 約${ha(s.area)} ha${s.made?`（うち${near1(s.made)}は、途切れた所を推定でつないだ分）`:''}`);
   if(s.trav>50)L.push(`圧雪以外の移動 ${km(s.trav)} km`);
   const T=s.tasks||[],du=T.filter(t=>t.type==='course'),rq=T.filter(t=>t.type==='req');
   if(du.length)L.push('',`担当コース（完了 ${du.filter(t=>t.done).length}/${du.length}）`,...du.map(t=>`・${t.title}　${t.done?`完了 ${hm(t.done)}`:`未完了${t.pct?`（${t.pct}%）`:''}`}`));
@@ -1017,7 +1117,7 @@ function pasteSheet(){ // 無線番号だけの一覧、車両リスト、スタ
 
 /* ---------- 圧雪範囲の登録 ---------- */
 function areaSheet(c){ // 登録のしかたを選ぶ
-  const run=shift&&!parked(),rec=shift?.rec,data=shift&&chunks.some(k=>k.p.length>3)||hist.length;
+  const run=shift&&!parked(),rec=shift?.rec,data=shift&&chunks.some(k=>k.p.length>3)||hist.some(h=>!h.man);
   const row=(a,n,d,ok)=>`<li><button class="row" data-a="${a}" ${ok?'':'disabled'}><span>${n}<small>${d}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`;
   sheet(c?`${cname(c)}の範囲`:'新しい圧雪範囲',`<ul class="list how">${row('drive','これから走って登録',rec?`いま${esc(recName())}を記録中です。先に終えてください`:run?'ここから走った線を記録します。端から塗っても、ふちを一周しても登録できます':'作業中に使えます。エンジンスタートのあと、アイドルを終えてから押してください',run&&!rec)}
   ${row('line','走った線から登録',data?'今回や過去の走行から、範囲に入れる線を選びます':'走行データがまだありません',data)}
@@ -1130,9 +1230,9 @@ function thin(T,e){ // 輪郭の点を、ずれが e m に収まるように減�
     if(w>0){keep.add(w);St.push([a,w],[w,b])}}
   return[...keep].sort((a,b)=>a-b).map(i=>T[i]);
 }
-const dayLines=async s=>(s?await chunksOf(s):chunks).filter(k=>k.p.length>3).sort((a,b)=>a.t-b.t);
+const dayLines=async s=>(s?await chunksOf(s):chunks).filter(k=>k.p.length>3&&!k.e).sort((a,b)=>a.t-b.t);
 async function openPick(c,o={}){ // o.h: 見ていた過去の記録　o.from: この時刻から後に走った線をすべて使う
-  const src=[...(shift&&chunks.some(k=>k.p.length>3)?[null]:[]),...hist];if(!src.length){toast('走行データがまだありません');return}
+  const src=[...(shift&&chunks.some(k=>k.p.length>3)?[null]:[]),...hist.filter(h=>!h.man)];if(!src.length){toast('走行データがまだありません');return}
   const P={c,name:c?cname(c):'新しい範囲',src,i:-1,from:o.from,L:[],ch:null,shape:null};
   let i=o.h?src.indexOf(o.h):0;
   if(!o.h&&!o.from&&c)for(let k=0;k<src.length;k++){if(src[k]&&!src[k].cov?.[c.key])continue;await loadPick(P,k);if(P.shape){i=k;break}} // コースを走った、いちばん新しい記録から始める
@@ -1197,6 +1297,7 @@ const chunksOf=async h=>(h._c||(await db.chunks(h.id))||[]).map(box);
 const upTo=(k,T)=>{if(!k.s)return k.t<=T?k.p.length/2:0;let n=0;while(n<k.s.length&&k.t+k.s[n]*1000<=T)n++;return n};
 const endOf=k=>k.t+(k.s?k.s[k.s.length-1]*1000:0);
 async function openPast(i,c){
+  if(hist[i].man){openReport(hist[i],true);return}
   const s=hist[i],ch=(await chunksOf(s)).filter(k=>k.p.length>3).sort((a,b)=>a.t-b.t);
   if(!ch.length){openReport(s,true);toast('走行データがないため、日報だけを開きます');return}
   closeSheet();setFollow(false);
@@ -1211,7 +1312,7 @@ function pastHud(){
     const dx=n>1?k.p[2*n-2]-k.p[2*j]:(k.p[2]-k.p[0]),dy=n>1?k.p[2*n-1]-k.p[2*j+1]:(k.p[3]-k.p[1]);p.at={x,y,h:Math.atan2(dx,dy),on:k.g!==0,ok:true,acc:0}}
   $('pday').textContent=day(p.s.start).slice(5);$('ptime').textContent=hm(p.T);$('psum').textContent=`圧雪 ${km(p.s.dist)} km　${p.s.done.length}コース完了`;
   $('prange').value=Math.round((p.T-p.t0)/(p.t1-p.t0||1)*1000);$('pplay').setAttribute('aria-label',p.play?'止める':'再生');$('pplay').innerHTML=p.play?'<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
-  $('pprev').disabled=p.i>=hist.length-1;$('pnext').disabled=p.i<=0;$('pghost').setAttribute('aria-pressed',ghost===p.ch||ghost?.id===p.s.id);dirty=true;
+  $('pprev').disabled=nextDay(1)<0;$('pnext').disabled=nextDay(-1)<0;$('pghost').setAttribute('aria-pressed',ghost===p.ch||ghost?.id===p.s.id);dirty=true;
 }
 function stepPast(dt){
   const p=past;p.T=Math.min(p.t1,p.T+(p.t1-p.t0)/40*dt);
@@ -1220,7 +1321,8 @@ function stepPast(dt){
 }
 $('pplay').onclick=()=>{const p=past;if(!p.play&&p.T>=p.t1){p.T=p.t0;stale=true}p.play=!p.play;pastHud()};
 $('prange').oninput=e=>{const p=past;p.play=false;p.T=p.t0+(p.t1-p.t0)*e.target.value/1000;stale=true;pastHud()};
-$('pprev').onclick=()=>openPast(past.i+1,past.c);$('pnext').onclick=()=>openPast(past.i-1,past.c);
+const nextDay=d=>{for(let i=past.i+d;hist[i];i+=d)if(!hist[i].man)return i;return-1}; // 手入力の日報は、走行を再生できないので飛ばす
+$('pprev').onclick=()=>openPast(nextDay(1),past.c);$('pnext').onclick=()=>openPast(nextDay(-1),past.c);
 $('parea').onclick=()=>openPick(past.c,{h:past.s});
 $('prep').onclick=()=>openReport(past.s,true);
 $('pghost').onclick=()=>{if(ghost?.id===past.s.id){ghost=null;toast('重ねるのをやめました')}else{ghost=past.ch;ghost.id=past.s.id;ghost.day=md(past.s.start);toast('作業中の地図に、この日の圧雪を薄く重ねます')}pastHud()};
@@ -1228,15 +1330,16 @@ $('pclose').onclick=()=>{past=null;cam.rot=0;layout();if(shift&&veh)setFollow(tr
 
 function logTab(keep){
   const s=shift&&summary();
-  sheet(shift?'今回の作業':'過去の走行',(s?`<dl class="sum"><div><dt>作業時間</dt><dd>${Math.floor((s.we-s.ws)/36e5)}:${pad(Math.floor((s.we-s.ws)/6e4)%60)}</dd></div><div><dt>圧雪距離</dt><dd>${km(s.dist)}<small>km</small></dd></div><div><dt>面積</dt><dd>${ha(s.area)}<small>ha</small></dd></div></dl>
+  sheet(shift?'今回の作業':'過去の記録',(s?`<dl class="sum"><div><dt>作業時間</dt><dd>${Math.floor((s.we-s.ws)/36e5)}:${pad(Math.floor((s.we-s.ws)/6e4)%60)}</dd></div><div><dt>圧雪距離</dt><dd>${km(s.dist)}<small>km</small></dd></div><div><dt>面積</dt><dd>${ha(s.area)}<small>ha</small></dd></div></dl>
   <label for="memo">メモ（雪質、積雪、申し送りなど）</label><textarea id="memo" maxlength="1000">${esc(shift.memo)}</textarea>
   <div class="two"><button data-a="rep">日報を見る</button><button data-a="undo" ${chunks.some(k=>k.g!==0)?'':'disabled'}>直前の圧雪を消す</button></div>
-  ${parked()==='end'?'':`<button class="pri" style="width:100%;min-height:60px" data-a="fin">${shift.we?'日報を作る':'作業を終える'}</button>`}<h3>過去の走行</h3>`:'')+
-  (hist.length?`<ul class="list">${hist.map((h,i)=>`<li class="lg"><button class="row" data-a="h" data-v="${i}"><span>${day(h.start)}<br><small class="sub">${[`${hm(h.start)}〜${hm(h.end)}`,esc((h.cars||[]).filter(c=>c.eng.length).map(c=>c.name).filter(Boolean).join('、')),`完了 ${h.done.length} コース`,`${km(h.dist)} km`].filter(Boolean).map(x=>`<i>${x}</i>`).join('')}</small></span></button><button data-a="nip" data-v="${i}">日報</button></li>`).join('')}</ul>`:'<p>作業を終えると、日ごとの走行データがここに残り、地図で再生できます。データはこのiPhoneの中だけに保存されます。</p>')+(ghost?`<button class="wide" data-a="unghost">${ghost.day}の圧雪を重ねるのをやめる</button>`:''),{tabs:true,keep});
+  ${parked()==='end'?'':`<button class="pri" style="width:100%;min-height:60px" data-a="fin">${shift.we?'日報を作る':'作業を終える'}</button>`}<h3>過去の記録</h3>`:'')+
+  `<div class="two"><button data-a="man">日報を手入力</button><button data-a="bulk" ${hist.length?'':'disabled'}>まとめて印刷</button></div>`+
+  (hist.length?`<ul class="list">${hist.map((h,i)=>`<li class="lg"><button class="row" data-a="h" data-v="${i}"><span>${day(h.start)}<br><small class="sub">${[h.man?'手入力':`${hm(h.start)}〜${hm(h.end)}`,esc((h.cars||[]).filter(rode(h)).map(c=>c.name).filter(Boolean).join('、')),...(h.man?[]:[`完了 ${h.done.length} コース`,`${km(h.dist)} km`])].filter(Boolean).map(x=>`<i>${x}</i>`).join('')}</small></span></button><button data-a="nip" data-v="${i}">日報</button></li>`).join('')}</ul>`:'<p>作業を終えると、日ごとの走行データがここに残り、地図で再生できます。データはこのiPhoneの中だけに保存されます。</p>')+(ghost?`<button class="wide" data-a="unghost">${ghost.day}の圧雪を重ねるのをやめる</button>`:''),{tabs:true,keep});
   if($('memo'))$('memo').oninput=e=>{shift.memo=e.target.value;saveShift()};
   let sure=false;
   act=(a,v,b)=>{
-    if(a==='rep')openReport(summary());if(a==='nip')openReport(hist[v],true);if(a==='h')openPast(+v);
+    if(a==='rep')openReport(summary());if(a==='nip')openReport(hist[v],true);if(a==='h')openPast(+v);if(a==='man')manualSheet();if(a==='bulk')bulkSheet();
     if(a==='unghost'){ghost=null;closeSheet()}
     if(a==='undo'){const on=groom;setGroom(false);const r=chunks.filter(k=>k.g!==0).at(-1)?.run,cut=chunks.filter(k=>k.run===r);chunks=chunks.filter(k=>k.run!==r);if(!shift.demo)cut.forEach(k=>db.delChunk(k.id));recover();closeSheet();hud();
       const sh=shift;toast(on?'圧雪を止めて、直前の分を消しました':'直前の圧雪を消しました',()=>{if(shift!==sh)return;chunks.push(...cut);if(!shift.demo)cut.forEach(k=>db.putChunk(k));recover();stale=dirty=true;hud()})}
@@ -1245,7 +1348,11 @@ function logTab(keep){
 }
 /* ---------- 日報。用紙と同じ形にして、印刷と保存ができるようにする ---------- */
 // 記録の f に、用紙へ書く内容を持つ {wx:天気,wo:天気のほか,in:出勤,out:退勤,name:氏名,oth:圧雪車以外の車両,per:{車両:{kind,pre,work:作業内容,chk:点検,rec:点検整備記録,w0,w1:ウインチのアワメーター}}}
-const live=s=>!!shift&&s.id===shift.id,keepRec=s=>live(s)?saveShift():saveKV('hist',hist);
+const live=s=>!!shift&&s.id===shift.id,rode=s=>c=>s.man||c.eng.length>0; // rode:その記録で運転した車両だけを選ぶ
+function keepRec(s){ // 直した日報は、まだ印刷していない扱いに戻す
+  if(live(s)){saveShift();return}for(const p of Object.values(s.f?.per||{}))delete p.out;
+  if(s.man){manTime(s);if(!hist.includes(s))hist.push(s);hist.sort((a,b)=>b.start-a.start)}saveKV('hist',hist);
+}
 const me=()=>set.me||whoIs(car(home))[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
 const carOf=c=>fleet.find(m=>m.id===c.v)||fleet.find(m=>m.name===c.name),perOf=(s,c)=>s.f?.per?.[c.v||c.name||'-']||{};
 const sideOf=m=>({sm31:'SM',cal:'キャリバー'})[m?.mo]||''; // 圧雪車ではない車両
@@ -1255,10 +1362,10 @@ const short=n=>n.replace(/ゲレンデ|コース/g,'')||n; // 用紙の欄に入
 const NOCAR={name:'',eng:[],idles:[],fuel:[],maint:[],m0:null,m1:null};
 const sameDay=s=>s.demo?[s]:[...hist.filter(h=>h.id!==s.id&&new Date(h.start).toDateString()===new Date(s.start).toDateString()),s].sort((a,b)=>a.start-b.start);
 function pairs(R){ // 記録と車両の組。用紙は車両ごとに書く
-  const A=R.flatMap(s=>{const L=(s.cars||[]).filter(c=>c.eng.length);return(L.length?L:[NOCAR]).map(c=>({s,c}))}),B=A.filter(x=>!(x.c.side??sideOf(carOf(x.c))));return B.length?B:A;
+  const A=R.flatMap(s=>{const L=(s.cars||[]).filter(rode(s));return(L.length?L:[NOCAR]).map(c=>({s,c}))}),B=A.filter(x=>!(x.c.side??sideOf(carOf(x.c))));return B.length?B:A;
 }
 function workOf(s,c){ // 直していなければ、走行の記録から1行にまとめる
-  const W=perOf(s,c).work;if(W)return W;const L=pairs([s]).map(x=>x.c),i=L.indexOf(c),a=i>0?c.idles.find(q=>q.k==='start')?.to??c.eng[0].on:s.ws??s.start,b=i<L.length-1&&c.eng.at(-1)?.off||(s.we??s.end);
+  const W=perOf(s,c).work;if(W)return W;if(s.man)return[{a:'',b:'',t:''}];const L=pairs([s]).map(x=>x.c),i=L.indexOf(c),a=i>0?c.idles.find(q=>q.k==='start')?.to??c.eng[0].on:s.ws??s.start,b=i<L.length-1&&c.eng.at(-1)?.off||(s.we??s.end);
   return[{a:hhmm(a),b:hhmm(b),t:uniq((c.crs??[...s.done,...s.doing].map(t=>t.replace(/（\d+%）$/,''))).map(short)).join('、')}];
 }
 function chkOf(s,c){ // 日常点検。アプリで記録したグリスアップとオイル交換は、はじめから入れておく
@@ -1267,20 +1374,21 @@ function chkOf(s,c){ // 日常点検。アプリで記録したグリスアッ�
 }
 const lackF=f=>[!(f.wx?.length||f.wo)&&'天気',!(f.in&&f.out)&&'勤務時間',!(f.name||me())&&'氏名'].filter(Boolean);
 function lack(s){ // 用紙でまだ空いている所
-  const o=lackF(s.f||{});for(const{c}of pairs([s])){if(stands().length&&(c.fuel||[]).some(f=>!f.p))o.push('給油したスタンド');if(!(live(s)&&!c.eng.at(-1)?.off)&&(c.m0==null||c.m1==null||c.rd))o.push('アワメーター');if(!workOf(s,c).some(w=>w.t))o.push('作業内容')}return uniq(o);
+  const o=lackF(s.f||{});for(const{c}of pairs([s])){if(stands().length&&(c.fuel||[]).some(f=>!f.p))o.push('給油したスタンド');if(!c.name)o.push('車両');if(!(live(s)&&!c.eng.at(-1)?.off)&&(c.m0==null||c.m1==null||c.rd))o.push('アワメーター');if(!workOf(s,c).some(w=>w.t))o.push('作業内容')}return uniq(o);
 }
-function pagesOf(R){ // 同じ日に同じ車両で2回出たら、第1出動と第2出動として1枚にまとめる
-  const G=[];for(const x of pairs(R)){const g=G.findLast(g=>g[0].c.name===x.c.name);if(g&&g.length<2)g.push(x);else G.push([x])}
-  const side=uniq(R.flatMap(s=>(s.cars||[]).filter(c=>c.eng.length).map(c=>c.side??sideOf(carOf(c)))));
-  return G.map(L=>{
-    const s=L[0].s,d=new Date(s.start),F=L.map(x=>x.s.f||{}),P=L.map(x=>perOf(x.s,x.c)),c=L[0].c,st=(L.findLast(x=>x.s.stands?.length)?.s.stands||stands()).slice(0,NP.COLS),fu=L.flatMap(x=>x.c.fuel||[]),W=L.flatMap(x=>workOf(x.s,x.c)),K=L.map(x=>chkOf(x.s,x.c)),all=(i,k)=>uniq(K.map(q=>q[i][k])).join('、');
-    return{demo:!!s.demo,y:String(d.getFullYear()).slice(2),m:d.getMonth()+1,d:d.getDate(),w:'日月火水木金土'[d.getDay()],wx:uniq(F.flatMap(f=>f.wx||[])),wo:uniq(F.map(f=>f.wo)).join('、'),
-      duty:F.map(f=>[f.in,f.out]),name:F.map(f=>f.name).find(Boolean)||me(),oth:uniq([...side,...F.flatMap(f=>f.oth||[])]),
-      kind:P.map(p=>p.kind).find(k=>k!=null)??c.kind??kindOf(carOf(c)),pre:P.map(p=>p.pre).find(k=>k!=null)??c.pre??preOf(carOf(c)),no:c.name.replace(/号車$/,''),
-      st:st.map(q=>{const E=fu.filter(f=>f.p===q.n),a=r1(E.reduce((m,f)=>m+(f.a||0),0));return{...q,l:E.filter(f=>f.l).map(f=>f.l),sum:litres(E),a}}),none:!fu.length,
-      hm:L.map(x=>({a:x.c.rd?null:x.c.m0,b:x.c.m1})),wm:P.map(p=>({a:p.w0,b:p.w1})),work:W.slice(0,NP.ROWS),
-      note:[...uniq(L.map(x=>x.s.memo?.trim())),...W.slice(NP.ROWS).map(w=>`${noz(w.a)}〜${noz(w.b)} ${w.t}`),...fu.filter(f=>!st.some(q=>q.n===f.p)).map(f=>`給油 ${f.p?f.p+' ':''}${fText(f)}`)].join('\n'),
-      chk:NP.CHK.map((_,i)=>({ok:K.some(q=>q[i].ok),p:all(i,'p'),q:all(i,'q'),w:all(i,'w')})),rec:uniq(P.map(p=>p.rec?.trim())).join('\n')}});
+function groups(R){ // 同じ日に同じ車両で2回出たら、第1出動と第2出動として1枚にまとめる
+  const G=[];for(const x of pairs(R)){const g=G.findLast(g=>g[0].c.name===x.c.name);if(g&&g.length<2)g.push(x);else G.push([x])}return G;
+}
+const pagesOf=R=>groups(R).map(L=>pageOf(L,R));
+function pageOf(L,R){ // 用紙1枚に書く内容　R:同じ日の記録すべて
+  const side=uniq(R.flatMap(s=>(s.cars||[]).filter(rode(s)).map(c=>c.side??sideOf(carOf(c))))),s=L[0].s,d=new Date(s.start),F=L.map(x=>x.s.f||{}),P=L.map(x=>perOf(x.s,x.c)),c=L[0].c,st=(L.findLast(x=>x.s.stands?.length)?.s.stands||stands()).slice(0,NP.COLS),fu=L.flatMap(x=>x.c.fuel||[]),W=L.flatMap(x=>workOf(x.s,x.c)),K=L.map(x=>chkOf(x.s,x.c)),all=(i,k)=>uniq(K.map(q=>q[i][k])).join('、');
+  return{demo:!!s.demo,y:String(d.getFullYear()).slice(2),m:d.getMonth()+1,d:d.getDate(),w:'日月火水木金土'[d.getDay()],wx:uniq(F.flatMap(f=>f.wx||[])),wo:uniq(F.map(f=>f.wo)).join('、'),
+    duty:F.map(f=>[f.in,f.out]),name:F.map(f=>f.name).find(Boolean)||me(),oth:uniq([...side,...F.flatMap(f=>f.oth||[])]),
+    kind:P.map(p=>p.kind).find(k=>k!=null)??c.kind??kindOf(carOf(c)),pre:P.map(p=>p.pre).find(k=>k!=null)??c.pre??preOf(carOf(c)),no:c.name.replace(/号車$/,''),
+    st:st.map(q=>{const E=fu.filter(f=>f.p===q.n),a=r1(E.reduce((m,f)=>m+(f.a||0),0));return{...q,l:E.filter(f=>f.l).map(f=>f.l),sum:litres(E),a}}),none:!fu.length,
+    hm:L.map(x=>({a:x.c.rd?null:x.c.m0,b:x.c.m1})),wm:P.map(p=>({a:p.w0,b:p.w1})),work:W.slice(0,NP.ROWS),
+    note:[...uniq(L.map(x=>x.s.memo?.trim())),...W.slice(NP.ROWS).map(w=>`${noz(w.a)}〜${noz(w.b)} ${w.t}`),...fu.filter(f=>!st.some(q=>q.n===f.p)).map(f=>`給油 ${f.p?f.p+' ':''}${fText(f)}`)].join('\n'),
+    chk:NP.CHK.map((_,i)=>({ok:K.some(q=>q[i].ok),p:all(i,'p'),q:all(i,'q'),w:all(i,'w')})),rec:uniq(P.map(p=>p.rec?.trim())).join('\n')};
 }
 let pics=[],pno=0; // 表示中の用紙の画像／描いている間に別の画面へ移ったかを見分ける番号
 async function openReport(s,old){ // old:「記録」から開いたとき。削除もできる
@@ -1293,46 +1401,128 @@ async function openReport(s,old){ // old:「記録」から開いたとき。削
     if(a==='edit')editReport(s,old);
     if(a==='zoom'&&file){ // 押した所が真ん中に来るように、大きさを切り替える
       const r=b.getBoundingClientRect(),x=(e.clientX-r.left+b.scrollLeft)/b.scrollWidth,y=(e.clientY-r.top)/r.height;b.classList.toggle('big');b.scrollLeft=x*b.scrollWidth-b.clientWidth/2;const B=$('sbody');B.scrollTop+=b.getBoundingClientRect().top+y*b.offsetHeight-e.clientY}
-    if(a==='out'){if(framed)toast('印刷と保存は、公開ページで開いたときに使えます');else if(navigator.canShare?.({files:[file]}))navigator.share({files:[file]}).catch(e=>{if(e.name==='NotAllowedError')saveFile(file)});else saveFile(file)}
+    if(a==='out'&&await giveFile(file))markOut(groups(R));
     if(a==='copy'){try{await navigator.clipboard.writeText(t);toast('日報をコピーしました')}catch(e){const r=document.createRange();r.selectNodeContents($('rtext'));getSelection().removeAllRanges();getSelection().addRange(r);toast('文章を選択しました。コピーしてください')}}
     if(a==='share')navigator.share({text:t}).catch(()=>{});
-    if(a==='del'){if(!sure){sure=true;b.textContent='もう一度押すと、走行データも消えます';return}if(!shift?.demo)for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
+    if(a==='del'){if(!sure){sure=true;b.textContent=s.man?'もう一度押すと消えます':'もう一度押すと、走行データも消えます';return}if(!shift?.demo)for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
   };
   await new Promise(r=>setTimeout(r,40)); // 先に画面を出してから描く
-  const B=[];for(const d of pagesOf(R)){B.push(await NP.render(d));if(my!==pno||!$('paper'))return}
-  const d=new Date(s.start);file=new File([NP.pdf(B)],`圧雪車日報_${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.pdf`,{type:'application/pdf'});
-  pics.forEach(u=>URL.revokeObjectURL(u));pics=B.map(b=>URL.createObjectURL(b));$('paper').innerHTML=pics.map((u,i)=>`<img src="${u}" alt="日報の用紙${B.length>1?` ${i+1}枚目`:''}">`).join('');$('sbody').querySelector('[data-a=out]').disabled=false;
+  const B=[];for(const d of pagesOf(R)){B.push(await NP.render(d,true));if(my!==pno||!$('paper'))return}
+  file=new File([NP.pdf(B)],`圧雪車日報_${ymd(s.start)}.pdf`,{type:'application/pdf'});
+  pics.forEach(u=>URL.revokeObjectURL(u));pics=B.map(b=>URL.createObjectURL(b.see));$('paper').innerHTML=pics.map((u,i)=>`<img src="${u}" alt="日報の用紙${B.length>1?` ${i+1}枚目`:''}">`).join('');$('sbody').querySelector('[data-a=out]').disabled=false;
+}
+async function giveFile(f){ // 共有の画面を出す。印刷、「ファイル」への保存、送信はそこから選べる。やめたときは false
+  if(framed){toast('印刷と保存は、公開ページで開いたときに使えます');return false}
+  if(navigator.canShare?.({files:[f]}))try{await navigator.share({files:[f]});return true}catch(e){if(e.name!=='NotAllowedError')return false}
+  saveFile(f);return true;
+}
+function markOut(G,at=Date.now()){ // 印刷や保存をした用紙に印をつける
+  if(shift?.demo)return;for(const{s,c}of G.flat())if(hist.includes(s)){const p=((s.f??={}).per??={})[c.v||c.name||'-']??={};if(at)p.out=at;else delete p.out}saveKV('hist',hist);
 }
 function saveFile(f){const u=URL.createObjectURL(f),l=document.createElement('a');l.href=u;l.download=f.name;l.click();setTimeout(()=>URL.revokeObjectURL(u),6e4)}
+/* 手入力の日報。GPSの記録がなくても、用紙の項目を入れるだけで作れる */
+// man:手入力の印　day:日付。運転した車両は1台で、エンジンの始動と停止は持たない
+const ymd=t=>{const d=new Date(t);return`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`},onDay=(d,t)=>new Date(`${d}T${t||'00:00'}:00`).getTime();
+const manCar=(m,o={})=>({v:m?.id,name:m?.name||'',kind:kindOf(m),pre:preOf(m),side:sideOf(m),ww:!!m?.ww,crs:[],eng:[],idles:[],run:0,m0:null,m1:null,fuel:[],maint:[],due:[],...o});
+const manual=(d,m)=>{const s={id:'m'+Date.now(),man:true,day:d,cars:[manCar(m)],dist:0,trav:0,area:0,done:[],doing:[],memo:'',f:{name:me()},stands:stands(),cov:{},duty:[],tasks:[],pins:[]};manTime(s);return s};
+function manTime(s){ // 書いた時刻から、同じ日の中での順番を決める
+  const W=(perOf(s,s.cars[0]).work||[]).filter(w=>w.a||w.b),a=W[0]?.a||s.f?.in,b=W.at(-1)?.b||s.f?.out||a;
+  s.start=s.ws=a?onDay(s.day,a):Math.max(onDay(s.day)-1e3,...hist.filter(h=>h!==s&&ymd(h.start)===s.day&&(!h.man||h.id<s.id)).map(h=>h.start))+1e3; // 時刻がないうちは、書いた順
+  s.end=s.we=Math.max(s.start,onDay(s.day,b)+(a&&b&&b<a?864e5:0));
+}
+function manualSheet(){ // 入口。書きかけがあれば、続きも選べる
+  const L=hist.filter(h=>h.man&&lack(h).length).slice(0,3),go=()=>editReport(manual(ymd(Date.now()),car(home)),true);if(!L.length){go();return}
+  sheet('日報の手入力',`<button class="pri wide" data-a="new">新しく書く</button><h3>書きかけの日報</h3><ul class="list">${L.map(h=>`<li><button class="row" data-a="e" data-v="${hist.indexOf(h)}"><span>${day(h.start)}　${esc(h.cars[0].name)}<br><small>空いている所　${lack(h).join('、')}</small></span><small>続きを書く</small></button></li>`).join('')}</ul>`,{short:true});
+  act=(a,v)=>a==='new'?go():editReport(hist[v],true);
+}
+$('sman').onclick=()=>manualSheet();
+const others=(s,c)=>hist.filter(h=>h!==s&&ymd(h.start)===s.day&&(h.cars||[]).filter(rode(h)).some(x=>x.name===c.name));
+function manHead(s,c){ // 日付と車両
+  const F=carOrder().filter(m=>m.name),own=!F.some(m=>m.id===c.v),O=c.name&&!hist.includes(s)?others(s,c):[];
+  return`<div class="mhead"><label>日付<input type="date" id="mday" value="${s.day}" max="${ymd(Date.now()+864e5)}"></label>${F.length?`<label>車両<select id="mcar">${F.map(m=>`<option value="${m.id}"${m.id===c.v?' selected':''}>${esc(m.name)}</option>`).join('')}<option value=""${own?' selected':''}>番号を入れる</option></select></label>`:''}</div>${own?`<label for="mno">車両番号</label><input type="text" id="mno" maxlength="20" autocomplete="off" value="${esc(c.name)}" placeholder="例：5号車">`:''}
+  ${O.length?`<p class="lack">この日の${esc(c.name)}の日報は、もうあります。続けて書くと、同じ用紙の2回目の出動になります。</p><button class="wide" data-a="dup" data-v="${hist.indexOf(O[0])}">今ある日報を直す</button>`:''}`;
+}
+function manBind(s,c,again){
+  const kept=()=>hist.includes(s)?keepRec(s):manTime(s); // 日付と車両を選んだだけでは、まだ記録に残さない
+  const swap=n=>{const p=s.f.per?.[c.v||c.name||'-']||{},x={...n,fuel:c.fuel,m0:c.m0,m1:c.m1};delete p.kind;delete p.pre;s.f.per={[x.v||x.name||'-']:p};s.cars=[x];kept();again()};
+  const on=(id,f)=>{const e=$(id);if(e)e.onchange=()=>{if(id==='mday'&&!e.value)return;e.onchange=null;f(e.value)}}; // 画面を作り直すので、同じ欄からは一度だけ受け取る
+  on('mday',v=>{s.day=v;kept();again()});on('mcar',v=>swap(manCar(fleet.find(m=>m.id===v))));
+  on('mno',v=>{const n=carNo(v),m=n&&fleet.find(m=>m.name===n);swap(m?manCar(m):manCar(null,{name:n}))});
+}
+function lastHour(s,c){ // この日報より前の、いちばん新しい終業時のアワメーター
+  const m=carOf(c),L=hist.filter(h=>h!==s&&h.start<=s.start).flatMap(h=>(h.cars||[]).filter(x=>c.name&&x.name===c.name&&x.m1!=null).map(x=>({h:x.m1,t:h.end})));
+  if(m?.h!=null&&!legs(m.id).length&&ymd(readAt(m))<=s.day)L.push({h:m.h,t:readAt(m)});return L.reduce((a,b)=>!a||b.t>a.t||b.t===a.t&&b.h>a.h?b:a,null);
+}
+function manMeter(s){ // 終業時の値が車両の記録より新しければ、整備の時期の計算にも使う
+  const c=s.cars[0],m=carOf(c);if(!m||shift||c.m1==null)return;const mine=c.put!=null&&m.h===c.put,t=Math.min(s.end,Date.now());
+  if(mine||m.h==null||(c.m1>=m.h&&ymd(readAt(m))<=s.day)){m.h=c.put=c.m1;m.at=m.rd=Math.max(t,mine?0:m.h==null?0:Math.min(readAt(m),Date.now()));saveMach();saveKV('hist',hist)}
+}
+function twice(s,c){const m=carOf(c),n=manual(s.day,m);if(!m)n.cars=[manCar(null,{name:c.name})];n.f.name=s.f.name;if(c.m1!=null)n.cars[0].m0=c.m1;keepRec(n);editReport(n,true)}
+function pickCourses(t,done,back){ // 作業内容に書くコースを選ぶ。一覧にない言葉は、そのまま残す
+  const N=C.filter(c=>cstat(c)!==3).map(c=>short(cname(c))),on=new Set(t.split(/[、,]\s*/).map(x=>x.trim()).filter(Boolean));
+  sheet('作業内容のコース',`<ul class="list pick">${N.map((n,i)=>`<li><button class="row" role="checkbox" aria-checked="${on.has(n)}" data-a="t" data-v="${i}"><span>${esc(n)}</span><i><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></i></button></li>`).join('')}</ul><div class="two stick"><button data-a="no">やめる</button><button class="pri" data-a="ok">決める</button></div>`,{});
+  act=(a,v,b)=>{if(a==='t'){if(!on.delete(N[v]))on.add(N[v]);b.setAttribute('aria-checked',on.has(N[v]))}if(a==='no')back();if(a==='ok')done([...on].join('、'))};
+}
+function manText(s){ // 文章の日報
+  const f=s.f||{},c=s.cars[0],P=perOf(s,c),F=c.fuel||[],K=chkOf(s,c),n=K.filter(k=>k.ok).length,L=[`圧雪日報 ${day(s.start)}`];
+  if(f.wx?.length||f.wo)L.push(`天気 ${[...f.wx||[],f.wo].filter(Boolean).join('、')}`);if(f.in||f.out)L.push(`勤務 ${noz(f.in)||'未入力'} 出勤、${noz(f.out)||'未入力'} 退勤`);if(f.name)L.push(`氏名 ${f.name}`);
+  if(c.name)L.push(`車両 ${c.name}`);if(f.oth?.length)L.push(`ほかに運転した車両 ${f.oth.join('、')}`);
+  L.push(`アワメーター ${c.m0==null?'始業時は未入力':h1(c.m0)} → ${c.m1==null?'終業時は未入力':h1(c.m1)+' h'}${c.m0!=null&&c.m1!=null?`（${h1(c.m1-c.m0)} h）`:''}`,`給油量 ${F.length?F.map(x=>`${x.p?x.p+' ':''}${fText(x)}`).join('、'):'なし'}`);
+  const W=workOf(s,c).filter(w=>w.a||w.b||w.t);if(W.length)L.push('','作業内容',...W.map(w=>`・${w.a||w.b?`${noz(w.a)}〜${noz(w.b)}　`:''}${w.t}`));
+  if(n)L.push('',`日常点検 ${n}項目を確認`);L.push(...K.flatMap((k,i)=>k.p||k.q||k.w?[`・${NP.CHK[i]}　${[k.p,k.q,k.w].filter(Boolean).join('　')}`]:[]));if(P.rec?.trim())L.push(`点検整備記録：${P.rec.trim()}`);if(s.memo?.trim())L.push('',`備考：${s.memo.trim()}`);
+  return L.join('\n');
+}
+/* まとめて印刷。日と車両ごとの用紙から選んで、1つのPDFにする */
+function bulkSheet(){
+  const D=new Map();for(const h of hist){const k=ymd(h.start);D.has(k)||D.set(k,[]);D.get(k).push(h)}
+  const A=[...D.values()].flatMap(R=>{R.sort((a,b)=>a.start-b.start);return groups(R).map(L=>({R,L}))}),out=x=>x.L.every(({s,c})=>perOf(s,c).out),on=new Set(A.filter(x=>!out(x))),mon=x=>ymd(x.L[0].s.start).slice(0,7);
+  const Q=[['まだの分',x=>!out(x)],...uniq(A.map(mon)).slice(0,6).map(m=>[`${+m.slice(5)}月`,x=>mon(x)===m]),['すべて',()=>true],['外す',()=>false]].map(([n,f])=>({n,L:A.filter(f)})).filter(q=>q.L.length||q.n==='外す');
+  let file=null;
+  const row=(x,i)=>{const{s,c}=x.L[0],q=uniq(x.L.flatMap(y=>lack(y.s)));return`<li><button class="row" role="checkbox" aria-checked="${on.has(x)}" data-a="t" data-v="${i}"><span>${md(s.start)}　${esc(c.name||'車両の番号なし')}<br><small class="sub">${[x.L.map(y=>y.s.man?'手入力':`${hm(y.s.start)}〜${hm(y.s.end)}`).join('、'),out(x)?'印刷・保存済み':'',q.length?`<b class="lv2">空いている所　${q.join('、')}</b>`:''].filter(Boolean).map(t=>`<i>${t}</i>`).join('')}</small></span><i><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></i></button></li>`};
+  sheet('まとめて印刷',`<div class="chips">${Q.map((q,i)=>`<button data-a="q" data-v="${i}">${q.n}${q.L.length?` ${q.L.length}`:''}</button>`).join('')}</div><ul class="list pick">${A.map(row).join('')}</ul><div class="stick"><p id="binfo" role="status"></p><button class="pri wide" data-a="go"></button></div>`,{});
+  const B=$('sbody').querySelector('[data-a=go]'),I=$('binfo'),see=()=>{pno++;file=null;for(const b of $('sbody').querySelectorAll('[data-a=t]'))b.setAttribute('aria-checked',on.has(A[b.dataset.v]));B.disabled=!on.size;B.textContent=on.size?`${on.size}枚を1つのPDFにする`:'日報を選んでください';I.textContent='古い日から順に並べます。'};see();
+  act=async(a,v,b)=>{
+    if(a==='t'){const x=A[v];if(!on.delete(x))on.add(x);see()}if(a==='q'){on.clear();for(const x of Q[v].L)on.add(x);see()}
+    if(a!=='go')return;
+    if(file){const L=[...on];if(await giveFile(file)){markOut(L.flatMap(x=>x.L));bulkSheet();if(!shift?.demo)toast(`${L.length}枚を印刷・保存済みにしました`,()=>{markOut(L.flatMap(x=>x.L),0);if($('binfo'))bulkSheet()})}return}
+    const L=A.filter(x=>on.has(x)).sort((x,y)=>x.R[0].start-y.R[0].start),P=[],my=++pno;B.disabled=true; // 並べ替えは日ごと。同じ日の中の順番は変えない
+    for(const x of L){B.textContent=`${P.length+1} / ${L.length} 枚目を描いています`;await new Promise(r=>setTimeout(r,20));P.push(await NP.render(pageOf(x.L,x.R)));if(my!==pno||!$('binfo'))return}
+    const d=[L[0],L.at(-1)].map(x=>ymd(x.R[0].start));file=new File([NP.pdf(P)],`圧雪車日報_${uniq(d).join('_')}_${L.length}枚.pdf`,{type:'application/pdf'});
+    I.textContent=`${L.length}枚のPDFができました（${bytes(file.size)}）。`;B.textContent='印刷・保存';B.disabled=false;
+  };
+}
 let nck=-1; // 開いている点検の項目
 function editReport(s,old){const T=pairs(sameDay(s)),k=x=>x.s.id===s.id;nck=-1;nipForm(T,Math.max(0,live(s)?T.findLastIndex(k):T.findIndex(k)),old)}
 function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは用紙と同じ　T:同じ日の記録と車両の組　i:いま直している組
-  const{s,c}=T[i],f=s.f??={},P=(f.per??={})[c.v||c.name||'-']??={},m=carOf(c),L=live(s),save=()=>keepRec(s),again=()=>{const N=L?pairs(sameDay(summary())):T;nipForm(N,Math.min(i,N.length-1),old,true)};
+  const{s,c}=T[i],f=s.f??={},P=(f.per??={})[c.v||c.name||'-']??={},m=carOf(c),L=live(s),save=()=>keepRec(s),again=(keep=true)=>{const N=pairs(sameDay(L?summary():s)),k=N.findIndex(x=>x.s.id===s.id&&(s.man||x.c.name===c.name));nipForm(N,k<0?Math.min(i,N.length-1):k,old,keep)};
   const prev=hist.find(h=>h!==s&&h.f?.in&&h.f?.out),kind=P.kind??c.kind??kindOf(m),pre=P.pre??c.pre??preOf(m),W=workOf(s,c),K=chkOf(s,c),F=L?fuelOf(c.v):c.fuel||[],memo=L?shift.memo:s.memo||'',rq=(s.tasks||[]).filter(t=>t.type==='req'&&t.done).map(t=>`要請 ${t.title}${t.from?`（${t.from}）`:''}`).filter(t=>!memo.includes(t));
   if(L&&c.ww&&P.w0===undefined&&m?.wh!=null)P.w0=m.wh;
   const opts=(a,A,on)=>`<div class="opts">${A.map((t,k)=>`<button data-a="${a}" data-v="${k}" aria-pressed="${!!on(t)}">${t}</button>`).join('')}</div>`,tm=(id,l,v)=>`<label>${l}<input type="time" id="${id}" value="${v||''}"></label>`,nu=(id,l,v)=>`<label>${l}<input type="text" inputmode="decimal" autocomplete="off" id="${id}" maxlength="9" value="${v==null?'':v.toFixed(1)}"></label>`,tx=(id,l,v,n,o='')=>`<label for="${id}">${l}</label><input type="text" id="${id}" maxlength="${n}" autocomplete="off" value="${esc(v||'')}" ${o}>`;
-  sheet('日報の記入',`${T.length>1?`<div class="chips">${T.map((x,k)=>`<button data-a="t" data-v="${k}" aria-pressed="${k===i}">${hm(x.s.start)}〜　${esc(x.c.name||'車両')}</button>`).join('')}</div>`:''}
+  const M=s.man?manHead(s,c):'',last=s.man&&c.m0==null&&lastHour(s,c);
+  sheet(s.man?'日報の手入力':'日報の記入',`${T.length>1&&(!s.man||hist.includes(s))?`<div class="chips">${T.map((x,k)=>`<button data-a="t" data-v="${k}" aria-pressed="${k===i}">${x.s.man&&!workOf(x.s,x.c)[0].a?`${k+1}回目`:hm(x.s.start)+'〜'}　${esc(x.c.name||'車両')}</button>`).join('')}</div>`:''}${M}
   <h3>天気</h3>${opts('wx',NP.WX,t=>f.wx?.includes(t))}<input type="text" id="nwo" maxlength="10" autocomplete="off" value="${esc(f.wo||'')}" placeholder="ほかに書くこと（例：強風）" aria-label="天気のほかに書くこと">
   <h3>勤務時間</h3><div class="times">${tm('nin','出勤',f.in)}${tm('nout','退勤',f.out)}</div>${prev&&!(f.in&&f.out)?`<button class="wide" data-a="same">前回と同じ　${noz(prev.f.in)}〜${noz(prev.f.out)}</button>`:''}
   ${tx('nna','氏名',f.name||me(),40)}
   <h3>圧雪車以外に運転した車両</h3>${opts('oth',NP.OTH,t=>f.oth?.includes(t))}
-  <h3>運転車両${c.name?`　${esc(c.name)}`:''}</h3>${opts('kind',NP.KIND,t=>t===kind)}${tx('npr','「－ 号車」の左に書くもの',pre,8)}
+  <h3>運転車両${c.name&&!s.man?`　${esc(c.name)}`:''}</h3>${opts('kind',NP.KIND,t=>t===kind)}${tx('npr','「－ 号車」の左に書くもの',pre,8)}
   <h3>給油</h3>${F.length?fuelRows(F,L?shift.fuel:F):'<p>この日の給油の記録はありません。用紙では「無し」に丸をつけます。</p>'}<button class="wide" data-a="fadd">給油を追加</button>
-  <h3>アワメーター</h3>${L?`<p>始業時 ${c.m0==null?'未入力':h1(c.m0)+' h'}。終業時の値は、エンジンを止めたあとに入れます。</p>`:`<div class="times">${nu('nm0','始業時',c.rd?null:c.m0)}${nu('nm1','終業時',c.m1)}</div>`}
+  <h3>アワメーター</h3>${L?`<p>始業時 ${c.m0==null?'未入力':h1(c.m0)+' h'}。終業時の値は、エンジンを止めたあとに入れます。</p>`:`<div class="times">${nu('nm0','始業時',c.rd?null:c.m0)}${nu('nm1','終業時',c.m1)}</div>${last?`<button class="wide" data-a="last">始業時に、前回の ${h1(last.h)} h（${sd(last.t)}）を入れる</button>`:''}`}
   ${c.ww||P.w0!=null||P.w1!=null?`<h3>ウインチのアワメーター</h3><div class="times">${nu('nw0','始業時',P.w0)}${nu('nw1','終業時',P.w1)}</div>`:''}<p id="minfo"></p>
-  <h3>作業内容</h3>${W.map((w,k)=>`<div class="work"><div class="times">${tm('wa'+k,'開始',w.a)}${tm('wb'+k,'終了',w.b)}</div><input type="text" id="wt${k}" maxlength="120" autocomplete="off" value="${esc(w.t)}" aria-label="${k+1}行目の作業内容" placeholder="例：コースの名前">${W.length>1?`<button class="link" data-a="wdel" data-v="${k}">この行を消す</button>`:''}</div>`).join('')}${W.length<NP.ROWS?'<button class="wide" data-a="wadd">行を足す</button>':''}
+  <h3>作業内容</h3>${W.map((w,k)=>`<div class="work"><div class="times">${tm('wa'+k,'開始',w.a)}${tm('wb'+k,'終了',w.b)}</div><input type="text" id="wt${k}" maxlength="120" autocomplete="off" value="${esc(w.t)}" aria-label="${k+1}行目の作業内容" placeholder="例：コースの名前"><div class="two"><button data-a="wc" data-v="${k}">コースから選ぶ</button>${W.length>1?`<button class="link" data-a="wdel" data-v="${k}">この行を消す</button>`:''}</div></div>`).join('')}${W.length<NP.ROWS?'<button class="wide" data-a="wadd">行を足す</button>':''}
   <label for="nme">作業内容備考</label><textarea id="nme" maxlength="1000" placeholder="雪質、積雪、申し送りなど">${esc(memo)}</textarea>${rq.length?`<button class="wide" data-a="req">終えた要請 ${rq.length}件を書き足す</button>`:''}
   <h3>日常点検</h3><button class="wide" data-a="call">${K.every(k=>k.ok)?'確認の印をすべて外す':'すべて確認した'}</button><ul class="list">${NP.CHK.map((n,k)=>{const q=K[k],d=[q.p,q.q,q.w].filter(Boolean).join('　');return`<li><div class="task"><button class="chk" data-a="ck" data-v="${k}" role="checkbox" aria-checked="${!!q.ok}" aria-label="${n}を確認した"><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></button><button class="row" data-a="cd" data-v="${k}" aria-expanded="${nck===k}"><span>${n}${d?`<br><small>${esc(d)}</small>`:''}</span><small>${nck===k?'閉じる':'記入'}</small></button></div>${nck===k?`<div class="det">${tx('cp','補充・交換品',q.p,30)}${tx('cq','数量',q.q,12)}${tx('cw','整備内容',q.w,60)}</div>`:''}</li>`}).join('')}</ul>
   <label for="nre">点検整備記録</label><textarea id="nre" maxlength="400">${esc(P.rec||'')}</textarea>
-  <div class="stick"><button class="pri wide" data-a="view">用紙で見る</button></div>`,{keep});
+  ${s.man&&hist.includes(s)&&T.filter(x=>x.c.name===c.name).length<2?'<button class="wide" data-a="twice">同じ日の2回目の出動を足す</button>':''}
+  <div class="stick"><button class="pri wide" data-a="view">用紙で見る</button></div>`,{keep});if(s.man)manBind(s,c,again);
   const on=(id,fn)=>{const e=$(id);if(e)e.oninput=()=>{fn(e.value);save()}},own=()=>P.work??=structuredClone(W),chk=k=>(P.chk??={})[k]??={},forCar=(k,v)=>{if(m&&!s.demo){m[k]=v;saveFleet()}};
   on('nwo',v=>{f.wo=v.trim()});on('nin',v=>{f.in=v});on('nout',v=>{f.out=v});on('nna',v=>{f.name=v.trim();if(!s.demo){set.me=f.name;saveKV('set',set)}});on('npr',v=>{P.pre=v.trim();forCar('fp',P.pre)});
   on('nme',v=>{if(L)shift.memo=v;s.memo=v});on('nre',v=>{P.rec=v});W.forEach((_,k)=>{on('wa'+k,v=>{own()[k].a=v});on('wb'+k,v=>{own()[k].b=v});on('wt'+k,v=>{own()[k].t=v})});for(const[id,k]of[['cp','p'],['cq','q'],['cw','w']])on(id,v=>{chk(nck)[k]=v});
   const hour=(id,put)=>{const e=$(id);if(e)e.onchange=()=>{const t=e.value.trim(),v=t?num(t):null;if(t&&v==null){sayTo('アワメーターは数字で入れてください。例：3482.5');return}put(v);save();const bad=(a,b)=>a!=null&&b!=null&&b<a;$('minfo').textContent=bad(c.m0,c.m1)||bad(P.w0,P.w1)?'終業時の値が、始業時より小さくなっています。':'';$('minfo').className='err'}};
-  hour('nm0',v=>{c.m0=v;delete c.rd});hour('nm1',v=>{if(m&&!s.demo&&v!=null&&c.m1!=null&&m.h===c.m1){m.h=v;saveFleet()}c.m1=v});hour('nw0',v=>{P.w0=v});hour('nw1',v=>{P.w1=v;if(v!=null)forCar('wh',v)}); // 車両の最後の値がこの記録のものなら、一緒に直す
-  const fuel=e=>fuelForm({L:L?shift.fuel:c.fuel??=[],v:c.v,name:c.name,e,t:L?Math.round(inow()):c.eng.at(-1)?.off??s.end,save,edit:fuel,done:again,list:again});
+  hour('nm0',v=>{c.m0=v;delete c.rd});hour('nm1',v=>{if(m&&!s.demo&&v!=null&&c.m1!=null&&m.h===c.m1){m.h=v;saveFleet()}c.m1=v});hour('nw0',v=>{P.w0=v});hour('nw1',v=>{P.w1=v;if(v!=null&&!(s.man&&v<m?.wh))forCar('wh',v)}); // 車両の最後の値がこの記録のものなら、一緒に直す
+  const fuel=e=>fuelForm({L:L?shift.fuel:c.fuel??=[],v:c.v,name:c.name,e,t:L?Math.round(inow()):s.man?0:c.eng.at(-1)?.off??s.end,save,edit:fuel,done:again,list:again});
   act=(a,v,b)=>{
-    if(a==='t'){nck=-1;nipForm(T,+v,old)}if(a==='view')openReport(L?summary():s,old);if(a==='fadd')fuel();if(a==='fe')fuel((L?shift.fuel:c.fuel)[v]);
+    if(a==='t'){nck=-1;nipForm(T,+v,old)}if(a==='view'){if(s.man)manMeter(s);openReport(L?summary():s,old||s.man)}if(a==='wc')pickCourses(W[v].t,t=>{own()[v].t=t;save();again()},()=>again());if(a==='last'){c.m0=last.h;if(c.ww&&P.w0==null&&m?.wh!=null)P.w0=m.wh;save();again()}if(a==='twice')twice(s,c);if(a==='dup')editReport(hist[v],old);
+    if(a==='fadd')fuel();if(a==='fe')fuel((L?shift.fuel:c.fuel)[v]);
     if(a==='wx'||a==='oth'){const A=a==='wx'?NP.WX:NP.OTH,q=new Set(f[a]);if(!q.delete(A[v]))q.add(A[v]);f[a]=A.filter(t=>q.has(t));save();b.setAttribute('aria-pressed',q.has(A[v]))}
     if(a==='kind'){const t=NP.KIND[v],x=b.getAttribute('aria-pressed')==='true'?'':t;P.kind=x;forCar('fk',x);save();for(const q of b.parentNode.children)q.setAttribute('aria-pressed',q===b&&!!x)}
     if(a==='same'){f.in=prev.f.in;f.out=prev.f.out}if(a==='wadd')own().push({a:P.work.at(-1)?.b||'',b:'',t:''});if(a==='wdel')own().splice(+v,1);if(a==='req'){const t=[$('nme').value.trim(),...rq].filter(Boolean).join('\n');if(L)shift.memo=t;s.memo=t}
@@ -1348,29 +1538,63 @@ function setTab(keep){
   <div class="fld"><span>警告音</span>${sw('sound',set.sound,'警告音')}</div>
   <h3>日報</h3><label for="sme">氏名</label><input type="text" id="sme" maxlength="40" autocomplete="off" value="${esc(me())}"><div class="fld"><span>スタンド<small>${stands().length?esc(stands().map(q=>q.n).join('、')):'登録すると、給油のときに選べます'}</small></span><button data-a="st">${stands().length?'直す':'登録'}</button></div>
   ${shift&&!shift.demo?`<div class="fld"><span>画面を消さない</span><strong>${lock&&!lock.released?'有効':'使えません'}</strong></div>`:''}
-  <h3>登録内容の引っ越し</h3><p>タスク、無線番号、圧雪範囲、ピン、車両、アワメーターと整備の記録、スタンド、設定を文章にして、別の端末やアプリへ移せます。走行データと日報は含みません。</p>
-  <div class="two"><button data-a="exp">登録内容をコピー</button><button data-a="imp">貼り付けて読み込む</button></div>
-  <h3>使う前に</h3><p>iPhoneのGPSには数メートルの誤差があります。隣の列との重なり合わせや、衝突の回避には使えません。作業中は画面を開いたままにしてください。画面を閉じると位置の記録が止まります。</p>
+  <h3>記録の控えと引っ越し</h3><p>日報、走行データ、登録内容を1つのファイルにします。iPhoneを替えるときや、ホーム画面に入れ直すときに使います。</p>
+  <div class="two"><button data-a="out">ファイルに保存</button><button data-a="in">ファイルから読む</button></div>
+  <details class="more"><summary>登録内容だけを文章で移す</summary><p>タスク、無線番号、圧雪範囲、ピン、車両、整備の記録、スタンド、設定が入ります。日報と走行データは入りません。</p><div class="two"><button data-a="exp">コピー</button><button data-a="imp">貼り付け</button></div></details>
+  <h3>使う前に</h3><p>iPhoneのGPSには数メートルの誤差があります。隣の列との重なり合わせや、衝突の回避には使えません。ほかのアプリを開いている間は、iPhoneの決まりで位置の記録が止まります。戻ると記録を再開し、途切れた所は前後の位置から推定した線でつなぎます。</p>
   <p>タスク、危険箇所、走行データは、ほかの人や車両には共有されません。</p>
-  <h3>地図のデータ</h3><p>コース、リフト、支柱は © OpenStreetMap contributors（ODbL）、Overture Maps経由。地形は SRTM（Terrain Tiles）。実際のコースと違うことがあります。</p>`,{tabs:true,keep});
+  <h3>地図のデータ</h3><p>コース、リフト、支柱は © OpenStreetMap contributors（ODbL）、Overture Maps経由。地形は SRTM（Terrain Tiles）。実際のコースと違うことがあります。</p><p>航空写真は、国土地理院「<a href="https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto" target="_blank" rel="noopener">全国最新写真（シームレス）</a>」を加工して作成しました。写真は雪のない時期のもので、今の建物や索道と違うことがあります。</p>`,{tabs:true,keep});
   $('sme').oninput=e=>{set.me=e.target.value.trim();saveKV('set',set)};
   act=async(a,v)=>{
     if(lightAct(a,v)){menu(true);return}if(a==='st'){standSheet();return}
-    if(a==='imp'){importSheet();return}
-    if(a==='exp'){const t=JSON.stringify({app:'assetsu',v:1,set,cp,tasks,radio,areas,pins,fleet:{home,cur:mach.id,list:fleet}});try{await navigator.clipboard.writeText(t);toast('登録内容をコピーしました')}catch(e){sheet('登録内容',`<p>下の文章をすべて選んでコピーしてください。</p><textarea id="xp" readonly style="min-height:220px">${esc(t)}</textarea>`,{});$('xp').select()}return}
+    if(a==='imp'){importSheet();return}if(a==='out'){packSheet();return}if(a==='in'){unpackSheet();return}
+    if(a==='exp'){const t=JSON.stringify(regist());try{await navigator.clipboard.writeText(t);toast('登録内容をコピーしました')}catch(e){sheet('登録内容',`<p>下の文章をすべて選んでコピーしてください。</p><textarea id="xp" readonly style="min-height:220px">${esc(t)}</textarea>`,{});$('xp').select()}return}
     if(a==='w')setWid(mach,v);
     if(a==='scw'){set.cw=clamp(set.cw+5*v,10,100);layoutCourses()}
     if(a==='warn')set.warn=clamp(set.warn+10*v,20,300);
     if(a==='sound'){set.sound=!set.sound;unlock();if(set.sound)setTimeout(()=>beep(),150)}
     saveKV('set',set);menu(true);hud()};
 }
+const regist=()=>({app:'assetsu',v:1,set,cp,tasks,radio,areas,pins,fleet:{home,cur:mach.id,list:fleet}});
+async function packSheet(){ // 日報と走行データも入れて、1つのファイルにする
+  const my=++pno;let f=null;
+  sheet('ファイルに保存','<p id="pinfo" role="status">記録を集めています。</p><button class="pri wide" data-a="ok" disabled>保存・送る</button><p>保存先は、次に出る画面の「“ファイル”に保存」で選べます。無線表の名前や番号も入るので、ほかの人に渡すときは気をつけてください。</p>',{short:true});
+  act=async()=>{if(!f)return;if(framed)toast('保存は、公開ページで開いたときに使えます');else if(await giveFile(f)){closeSheet();toast('ファイルを保存しました')}};
+  const P=[JSON.stringify({...regist(),v:2,hist:hist.map(({_c,...h})=>h)}).slice(0,-1),',"chunks":['];let n=0;
+  for(const h of hist){const L=h.man?[]:h._c||(await db.chunks(h.id))||[];if(my!==pno||!$('pinfo'))return;for(const k of L)P.push((n++?',':'')+JSON.stringify({id:k.id,shift:k.shift,run:k.run,w:k.w,g:k.g,p:k.p,t:k.t,s:k.s,e:k.e}))}
+  P.push(']}');f=new File(P,`圧雪マップの記録_${ymd(Date.now())}.json`,{type:'application/json'});
+  $('pinfo').textContent=`日報 ${hist.length}件と、登録内容が入ります（${bytes(f.size)}）。${shift?'今の作業は、終えたあとに入ります。':''}`;$('sbody').querySelector('[data-a=ok]').disabled=false;
+}
+function unpackSheet(){
+  sheet('ファイルから読む',`<p>「ファイルに保存」で作ったファイルを選びます。日報と走行データは、今ある分に足します。登録内容は、ファイルの内容に置き換わります。</p><input type="file" id="ifile" aria-label="記録のファイル"><p id="minfo" role="status"></p><button class="pri wide" data-a="ok" disabled>読み込む</button>`,{short:true});
+  let d=null;const B=$('sbody').querySelector('[data-a=ok]');
+  $('ifile').onchange=async e=>{const f=e.target.files[0];d=null;B.disabled=true;if(!f)return;$('minfo').className='';$('minfo').textContent='読んでいます。';const x=await f.text().then(readAll,()=>null);if(!$('ifile'))return;
+    if(!x){sayTo('圧雪マップの記録のファイルではありません。別のファイルを選んでください。');return}d=x;const n=x.hist.filter(h=>hist.some(o=>o.id===h.id)).length;
+    $('minfo').textContent=`日報 ${x.hist.length}件${n?`（うち ${n}件はこのiPhoneにもあり、そのまま残します）`:''}、無線番号 ${x.reg.radio.length}件、車両 ${x.reg.fleet.list.length}台が入っています。`;B.disabled=false};
+  act=async()=>{if(!d)return;const q=d;d=null;B.disabled=true;B.textContent='読み込んでいます';const have=new Set(hist.map(h=>h.id)),H=q.hist.filter(h=>!have.has(h.id)),ids=new Set(H.map(h=>h.id)),K=q.chunks.filter(k=>ids.has(k.shift));
+    if(!shift?.demo)for(let i=0;i<K.length;i+=200)await db.putChunks(K.slice(i,i+200));
+    hist=[...hist,...H].sort((a,b)=>b.start-a.start);saveKV('hist',hist);useReg(q.reg);navigator.storage?.persist?.().catch(()=>{});tab='log';menu();toast(`日報 ${H.length}件と登録内容を読み込みました`)};
+}
+function readAll(t){ // 日報と走行データの入ったファイル。登録内容と同じく、決まった形のものだけを受け取る
+  const reg=readBackup(t);if(!reg)return null;const d=JSON.parse(t),N=v=>typeof v==='number'&&isFinite(v),n=(v,o=0)=>N(v)?v:o,z=v=>N(v)?v:null,S=(v,k=200)=>typeof v==='string'?v.slice(0,k):'',A=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],T=(v,k=60)=>Array.isArray(v)?v.filter(x=>typeof x==='string').map(x=>x.slice(0,k)):[],tm=v=>/^\d{2}:\d{2}$/.test(v)?v:'',opt=(o,k,f)=>k in o?{[k]:f(o[k])}:{};
+  const fuel=o=>({l:n(o.l),t:n(o.t),...(o.p?{p:S(o.p,12)}:{}),...(N(o.a)?{a:o.a}:{}),...(o.v?{v:S(o.v,20)}:{})}),
+    per=o=>({...opt(o,'kind',v=>S(v,4)),...opt(o,'pre',v=>S(v,8)),...(Array.isArray(o.work)?{work:A(o.work).slice(0,12).map(w=>({a:tm(w.a),b:tm(w.b),t:S(w.t,120)}))}:{}),...(o.chk&&typeof o.chk==='object'?{chk:Object.fromEntries(NP.CHK.flatMap((_,i)=>o.chk[i]?[[i,{...opt(o.chk[i],'ok',v=>!!v),...opt(o.chk[i],'p',v=>S(v,30)),...opt(o.chk[i],'q',v=>S(v,12)),...opt(o.chk[i],'w',v=>S(v,60))}]]:[]))}:{}),...opt(o,'rec',v=>S(v,400)),...opt(o,'w0',z),...opt(o,'w1',z),...(N(o.out)?{out:o.out}:{})}),
+    form=o=>({...opt(o,'wx',v=>T(v,4)),...opt(o,'wo',v=>S(v,10)),...opt(o,'in',tm),...opt(o,'out',tm),...opt(o,'name',v=>S(v,40)),...opt(o,'oth',v=>T(v,8)),per:Object.fromEntries(Object.entries(o.per||{}).filter(([k,v])=>k!=='__proto__'&&v&&typeof v==='object').map(([k,v])=>[S(k,20),per(v)]))}),
+    carR=o=>({...(o.v?{v:S(o.v,20)}:{}),name:S(o.name,20),...opt(o,'kind',v=>S(v,4)),...opt(o,'pre',v=>S(v,8)),...opt(o,'side',v=>S(v,8)),ww:!!o.ww,...(Array.isArray(o.crs)?{crs:T(o.crs)}:{}),eng:A(o.eng).filter(e=>N(e.on)).map(e=>({on:e.on,...(N(e.off)?{off:e.off}:{}),...(e.v?{v:S(e.v,20)}:{})})),idles:A(o.idles).map(i=>({k:i.k==='end'?'end':'start',t:n(i.t),to:n(i.to),...(i.v?{v:S(i.v,20)}:{})})),run:n(o.run),m0:z(o.m0),m1:z(o.m1),...(N(o.rd)?{rd:o.rd}:{}),...(N(o.put)?{put:o.put}:{}),fuel:A(o.fuel).map(fuel),maint:A(o.maint).filter(e=>own(MK,e.k)&&N(e.h)).map(e=>({k:e.k,h:e.h})),due:T(o.due,80)});
+  const H=A(d.hist).filter(o=>typeof o.id==='string'&&/^[sm]\d+$/.test(o.id)&&N(o.start)&&N(o.end)).slice(0,3000).map(o=>({id:o.id,...(o.man&&/^\d{4}-\d{2}-\d{2}$/.test(o.day)?{man:true,day:o.day}:{}),start:o.start,end:o.end,ws:n(o.ws,o.start),we:n(o.we,o.end),...('demo'in o?{demo:false}:{}),...(Array.isArray(o.cars)?{cars:A(o.cars).map(carR)}:{}),dist:n(o.dist),trav:n(o.trav),...(N(o.made)?{made:o.made}:{}),area:n(o.area),done:T(o.done),doing:T(o.doing),memo:S(o.memo,1000),...(o.f&&typeof o.f==='object'?{f:form(o.f)}:{}),
+    stands:A(o.stands).map(q=>({n:S(q.n,12),p:S(q.p,16),ad:!!q.ad})).filter(q=>q.n),cov:Object.fromEntries(Object.entries(o.cov||{}).filter(([k,v])=>k!=='__proto__'&&N(v))),duty:T(o.duty),
+    tasks:A(o.tasks).map(t=>({type:t.type==='req'?'req':'course',title:S(t.title),from:S(t.from,30),urgent:!!t.urgent,done:z(t.done),pct:z(t.pct)})),pins:A(o.pins).filter(p=>own(KINDS,p.k)&&N(p.x)&&N(p.y)).map(p=>({k:p.k,note:S(p.note,40),t:n(p.t),x:p.x,y:p.y}))})).filter(h=>!h.man||h.cars?.length);
+  const K=A(d.chunks).filter(k=>typeof k.id==='string'&&typeof k.shift==='string'&&N(k.t)&&N(k.w)&&Array.isArray(k.p)&&k.p.length>3&&k.p.length%2===0&&k.p.every(N)).map(k=>({id:S(k.id,40),shift:S(k.shift,30),run:n(k.run),w:clamp(k.w,1,12),g:k.g===0?0:1,p:k.p,t:k.t,...(Array.isArray(k.s)&&k.s.length===k.p.length/2&&k.s.every(N)?{s:k.s}:{}),...(k.e?{e:1}:{})}));
+  return{reg,hist:H,chunks:K};
+}
+function useReg(d){({set,cp,tasks,radio,areas,pins}=d);photoHud();if(set.photo)getPhoto();if(shift&&!d.fleet.list.some(m=>m.id===mach.id))d.fleet.list.push(mach);setFleet(d.fleet);for(const[k,v]of Object.entries(d))saveKV(k,v);applyMode();buildC();machHud();hud()}
 function readBackup(t){ // 決まった形のものだけを受け取る
   let d;try{d=JSON.parse(t)}catch(e){return null}if(!d||d.app!=='assetsu')return null;
   const N=v=>typeof v==='number'&&isFinite(v),S=(v,n)=>String(v??'').slice(0,n),A=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],O=v=>v&&typeof v==='object'?Object.entries(v).filter(([k,o])=>k!=='__proto__'&&o&&typeof o==='object'):[],time=v=>N(v)?v:Date.now();
-  const lim={w:[2,8],cw:[10,100],warn:[20,300]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);if(typeof d.set?.sound==='boolean')st.sound=d.set.sound;if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);
+  const lim={w:[2,8],cw:[10,100],warn:[20,300]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);if(typeof d.set?.sound==='boolean')st.sound=d.set.sound;if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);if(typeof d.set?.photo==='boolean')st.photo=d.set.photo;
   if(Array.isArray(d.set?.stands))st.stands=A(d.set.stands).map(o=>({n:S(o.n,12).trim(),p:S(o.p,16),ad:!!o.ad})).filter((o,i,L)=>o.n&&L.findIndex(x=>x.n===o.n)===i).slice(0,12);if(typeof d.set?.me==='string')st.me=S(d.set.me,40);
   const one=(q,i)=>{const m={...MACH,id:S(q.id,20)||'v'+(i+1),log:[]};for(const k of['h','g','o'])m[k]=N(q[k])&&q[k]>=0?q[k]:null;m.at=time(q.at);m.name=S(q.name,20);m.no=S(q.no,16);m.rd=N(q.rd)?q.rd:null;m.mo=grOf(q.mo)?q.mo:'';m.mn=S(q.mn,20);m.yr=N(q.yr)?q.yr:null;m.ww=!!q.ww;m.w=N(q.w)?clamp(q.w,2,8):null;m.memo=S(q.memo,500);m.fk=q.fk===''||NP.KIND.includes(q.fk)?q.fk:null;m.fp=typeof q.fp==='string'?S(q.fp,8):null;m.wh=N(q.wh)&&q.wh>=0?q.wh:null;for(const[k,a,b]of[['ge',20,500],['o1',50,1000],['o2',50,1000],['idle',5,60]])if(N(q[k]))m[k]=clamp(q[k],a,b);m.o2=Math.max(m.o1,m.o2);
-    m.log=A(q.log).filter(e=>MK[e.k]&&N(e.h)).slice(0,60).map(e=>({k:e.k,h:e.h,t:time(e.t),now:!!e.now}));return m};
+    m.log=A(q.log).filter(e=>own(MK,e.k)&&N(e.h)).slice(0,60).map(e=>({k:e.k,h:e.h,t:time(e.t),now:!!e.now}));return m};
   let fl=A(d.fleet?.list||(d.mach?[d.mach]:[])).slice(0,99).map(one);fl=fl.filter((m,i)=>fl.findIndex(x=>x.id===m.id)===i);const has=id=>fl.some(m=>m.id===id);
   if(!fl.length)fl=fleet;if(shift)for(const u of shift.use)if(!has(u.v))fl=[...fl,car(u.v)]; // 作業中の車両は残す
   const hm0=has(d.fleet?.home)?d.fleet.home:fl[0].id,fd={list:fl,home:hm0,cur:shift?mach.id:has(d.fleet?.cur)?d.fleet.cur:hm0};
@@ -1379,14 +1603,14 @@ function readBackup(t){ // 決まった形のものだけを受け取る
     tasks:A(d.tasks).filter(o=>o.type==='req'||(o.type==='course'&&o.c)).map((o,i)=>({id:'t'+Date.now()+i,type:o.type,c:S(o.c,60),text:S(o.text,200),from:S(o.from,30),urgent:!!o.urgent,...(N(o.x)&&N(o.y)?{x:o.x,y:o.y}:{}),t:time(o.t),done:N(o.done)?o.done:null})),
     radio:A(d.radio).map(o=>({no:S(o.no,16),name:S(o.name,40),g:S(o.g,20),memo:S(o.memo,60)})).filter(o=>o.no&&o.name),
     areas:Object.fromEntries(O(d.areas).filter(([,o])=>Array.isArray(o.poly)&&o.poly.length>5&&o.poly.length%2===0&&o.poly.every(N)).map(([k,o])=>[S(k,60),{...(o.name?{name:S(o.name,30)}:{}),poly:o.poly,t:time(o.t)}])),
-    pins:A(d.pins).filter(o=>KINDS[o.k]&&N(o.x)&&N(o.y)).map((o,i)=>({id:'p'+Date.now()+i,k:o.k,x:o.x,y:o.y,t:time(o.t),note:S(o.note,40)}))};
+    pins:A(d.pins).filter(o=>own(KINDS,o.k)&&N(o.x)&&N(o.y)).map((o,i)=>({id:'p'+Date.now()+i,k:o.k,x:o.x,y:o.y,t:time(o.t),note:S(o.note,40)}))};
 }
 function importSheet(){
   sheet('貼り付けて読み込む',`<p>「登録内容をコピー」で写した文章を貼り付けます。今の登録内容は置き換わります。</p><textarea id="ipa" style="min-height:180px"></textarea><p id="iinfo"></p><button class="pri wide" data-a="ok">読み込む</button>`,{});
   let ready=null;$('ipa').oninput=()=>{ready=null};
   act=(a,_,b)=>{const d=ready||readBackup($('ipa').value.trim());if(!d){$('iinfo').textContent='読み込める文章ではありません。コピーした文章を最初から最後まで貼り付けてください。';return}
     if(!ready){ready=d;$('iinfo').textContent=`タスク${d.tasks.length}件、無線番号${d.radio.length}件、車両${d.fleet.list.length}台、圧雪範囲${Object.keys(d.areas).length}件、危険箇所${d.pins.length}件`;b.textContent='今の登録内容と置き換える';return}
-    ({set,cp,tasks,radio,areas,pins}=d);if(shift&&!d.fleet.list.some(m=>m.id===mach.id))d.fleet.list.push(mach);setFleet(d.fleet);for(const[k,v]of Object.entries(d))saveKV(k,v);buildC();hud();closeSheet();toast('登録内容を読み込みました')};
+    useReg(d);closeSheet();toast('登録内容を読み込みました')};
 }
 function openPins(x,y,far){
   sheet(far?'長押しした場所にピンを立てる':'今いる場所にピンを立てる',`<div class="pins">${Object.entries(KINDS).map(([k,[c,n]])=>`<button data-a="add" data-v="${k}"><em class="k-${k}">${c}</em>${n}</button>`).join('')}</div>${far?'':'<p>ほかの場所に置くときは、地図を長押しします。</p>'}`,{short:true});
@@ -1566,7 +1790,7 @@ function startDemo(){ // 最初はエンジンスタートとアイドルから
     {...MACH,id:'v2',name:'5号車',no:'21',mo:'df430',w:6,h:6120.4,at:t-2*864e5,g:6058,o:6011,log:[]}]});
   set={...set,me:'',stands:[['第1車庫','見本の場所A',1],['第2車庫','見本の場所B'],['中腹','見本の場所C',1],['山頂','見本の場所D']].map(([n,p,ad])=>({n,p,ad:!!ad}))};
   shift={id:'demo',start:t,stat:{},memo:'上部は新雪15cm、下部は締まっている。',demo:true,eng:[{on:t,v:'v1'}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf('v1');
-  chunks=[];cur=null;seq=0;pins=[];hist=[];tasks=[];areas={};cp=structuredClone(cp);gps=veh=lastPt=null;
+  chunks=[];cur=null;seq=0;pins=[];hist=[];tasks=[];areas={};cp=structuredClone(cp);gps=veh=lastPt=tail=gapQ=null;
   demoHist();demoLists(t);buildC();groom=false;layout();whole();
 }
 function demoRun(){ // 圧雪を2時間ほど進めた状態を作る
@@ -1611,7 +1835,7 @@ function stepDemo(dt){
   if(d.e<.5)return;d.e=0;const p=d.path[d.i],q=d.path[d.i+1]||p,L=Math.hypot(q[0]-p[0],q[1]-p[1])||.01,f=d.f/L;
   feed({x:p[0]+(q[0]-p[0])*f,y:p[1]+(q[1]-p[1])*f,acc:4,v:3.1+Math.sin(Date.now()/4000)*.3,h:Math.atan2(q[0]-p[0],q[1]-p[1]),t:Date.now()});
 }
-function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas}=real);setFleet(real.fleet);gps=veh=lastPt=near=null;here=-1;headUp=false;$('compass').classList.remove('on');setFollow(false);buildC();layout();whole()}
+function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas}=real);setFleet(real.fleet);gps=veh=lastPt=near=tail=gapQ=null;here=-1;headUp=false;$('compass').classList.remove('on');setFollow(false);buildC();layout();whole()}
 $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
 
 /* ---------- 起動 ---------- */
@@ -1619,14 +1843,14 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
   requestAnimationFrame(tick);
   const[s,c,p,h,o,tk,ra,ar,fl,ma]=await Promise.all(['set','cp','pins','hist','shift','tasks','radio','areas','fleet','mach'].map(k=>db.get(k)));
   if(s)set={...set,...s};applyMode();if(c)cp=c;if(p)pins=p;if(h)hist=h;if(tk)tasks=tk;if(ra)radio=ra;if(ar)areas=ar;if(fl)setFleet({...fl,list:fl.list.map(m=>({...MACH,...m}))});else if(ma)setFleet({home:'v1',cur:'v1',list:[{...MACH,...ma}]});
-  buildC();
+  buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
-  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);recover();layout();whole();goLive();shift.groom=false;hud();toast('前回の作業の続きから始めます')}
+  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
   else{layout();whole()}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller;sw?.register('sw.js').catch(()=>{});
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={get s(){return{mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,get s(){return{mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,patch(f){f({shift,mach});saveShift();layout()}};
 }

@@ -105,9 +105,15 @@ function draw(g,d){
   put('点検整備記録',22.8,274.7,3.7,{a:'l',j:22.8});put('：',47.9,274.7,3.7);para(d.rec,[51,24,24],200.2,[274.7,281.3,288.1],3.9);
 }
 
-async function render(d){ // 用紙1枚を画像にする
-  const c=document.createElement('canvas');c.width=W;c.height=H;draw(c.getContext('2d'),d);
-  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));c.width=c.height=0;return b;
+async function render(d,see){ // 用紙1枚を画像にする。see:画面に出す画像も作る
+  const c=document.createElement('canvas'),g=c.getContext('2d'),jpg=()=>new Promise(r=>c.toBlob(r,'image/jpeg',.92));c.width=W;c.height=H;draw(g,d);
+  const o={see:see?await jpg():null,...(await gray(g)||{})};if(!o.data){o.data=o.see||await jpg();o.kind='/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode'}
+  c.width=c.height=0;return o;
+}
+async function gray(g){ // 16段階の灰色にして圧縮する。文字の縁がにじまず、JPEGよりずっと小さい。使えない端末ではJPEGのままにする
+  try{const w=W/2,b=new Uint8Array(w*H),N=438;
+    for(let y=0;y<H;y+=N){const h=Math.min(N,H-y),p=g.getImageData(0,y,W,h).data;for(let i=0,j=y*w,n=W*h*4;i<n;i+=8)b[j++]=p[i]&240|p[i+4]>>4}
+    return{data:await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).blob(),kind:'/ColorSpace/DeviceGray/BitsPerComponent 4/Filter/FlateDecode'}}catch(e){return null}
 }
 function pdf(P){ // 用紙の画像を、A4のページにして1つのPDFにまとめる
   const parts=[],at=[];let n=0;const E=new TextEncoder(),add=x=>{const b=typeof x==='string'?E.encode(x):x;parts.push(b);n+=b.size??b.length},obj=(...x)=>{at.push(n);add(`${at.length} 0 obj\n`);x.forEach(add);add('\nendobj\n')},A4='595.28 0 0 841.89';
@@ -115,7 +121,7 @@ function pdf(P){ // 用紙の画像を、A4のページにして1つのPDFにま
   obj('<</Type/Catalog/Pages 2 0 R>>');obj(`<</Type/Pages/Count ${P.length}/Kids[${P.map((_,i)=>`${3+3*i} 0 R`).join(' ')}]>>`);
   P.forEach((b,i)=>{const s=`q ${A4} 0 0 cm /I Do Q`;
     obj(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</I ${5+3*i} 0 R>>>>/Contents ${4+3*i} 0 R>>`);obj(`<</Length ${s.length}>>\nstream\n${s}\nendstream`);
-    obj(`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${b.size}>>\nstream\n`,b,'\nendstream')});
+    obj(`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}${b.kind}/Length ${b.data.size}>>\nstream\n`,b.data,'\nendstream')});
   const x=n;add(`xref\n0 ${at.length+1}\n0000000000 65535 f \n${at.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<</Size ${at.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`);
   return new Blob(parts,{type:'application/pdf'});
 }
