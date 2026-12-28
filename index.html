@@ -117,8 +117,15 @@
 </section>
 <section id="pbar" aria-label="過去の走行" hidden>
   <div id="phead" class="days"><button id="pprev" aria-label="前の記録"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div><h2 id="pday"></h2><p id="psum"></p></div><button id="pnext" aria-label="次の記録"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
-  <div id="pline"><button id="pplay" aria-label="再生"></button><input type="range" id="prange" min="0" max="1000" aria-label="時刻"><strong id="ptime"></strong></div>
+  <div id="pline"><button id="pplay" aria-label="再生"></button><input type="range" id="prange" min="0" max="1000" aria-label="時刻"><div><strong id="ptime"></strong><small id="palt"></small></div></div>
   <div class="trio"><button id="prep">日報</button><button id="pmend">圧雪に<br>直す</button><button id="parea">範囲<br>登録</button><button id="pghost" aria-pressed="false">重ねる</button><button id="pclose">閉じる</button></div>
+  <button id="pz" hidden><svg viewBox="0 0 24 24"><path d="M2.5 20L9 9l3.5 6L15 11.5 20.5 20M18.5 11V3M15.8 5.6L18.5 3l2.7 2.6"/></svg>雪面の高さを前の日と比べる</button>
+</section>
+<section id="zbar" aria-label="雪面の高さ" hidden>
+  <div id="ztop"><div><h2>雪面の高さ　<span id="zday"></span></h2><p id="zsub" role="status"></p></div><button id="zclose" aria-label="記録に戻る"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <ul id="zlist" hidden></ul>
+  <div id="zkey" hidden><span>下がった</span><div><p><i></i><i></i><i></i><i></i><i></i><i></i><i></i></p><p><em>−50</em><em class="q">−30</em><em>−10</em><em>+10</em><em class="q">+30</em><em>+50</em></p></div><span>上がった</span></div>
+  <p id="znote" hidden>±は誤差の目安で、3回に2回はこの幅です。色が薄いのは、はっきりしないコースです。</p>
 </section>
 
 <div id="shade" hidden></div>
@@ -134,6 +141,7 @@
 <script src="groomers.js"></script>
 <script src="nippo.js"></script>
 <script src="photo.js"></script>
+<script src="height.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

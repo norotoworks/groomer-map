@@ -86,7 +86,7 @@ function eachInside(p,f){ // 範囲の内側のマス（巻き数で判定する
     for(let k=0;k<X.length-1;k++){w+=X[k][1];if(!w)continue;const a=clamp(Math.ceil((X[k][0]-M.x0)/CELL-.5),0,GW),b=clamp(Math.ceil((X[k+1][0]-M.x0)/CELL-.5),0,GW);for(let i=a;i<b;i++)f(j*GW+i)}
   }
 }
-const cname=c=>cp[c.key]?.name||c.name||c.key,cwid=c=>cp[c.key]?.w||(c.road?6:set.cw);
+const cname=c=>cp[c.key]?.name||c.name||c.key,sname=c=>cname(c).replace(/ゲレンデ(?=.)|(ゲレンデ|コース)$/g,''),cwid=c=>cp[c.key]?.w||(c.road?6:set.cw);
 const skipped=(c,D)=>c.road?!(D?D.includes(c.key):tasks.some(t=>t.type==='course'&&t.c===c.key)):!!cp[c.key]?.skip,cstat=c=>shift?.stat[c.key]??(skipped(c)?3:0); // 夏道は通り道として扱い、担当コースに選んだ日だけ数える　D:終えた記録の担当コース
 const pct=c=>c.total?Math.min(100,Math.round(c.done/c.total*100)):0;
 function pathOf(ls){const p=new Path2D();for(const l of ls){p.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)p.lineTo(l[i],l[i+1])}return p}
@@ -267,10 +267,10 @@ function checkPins(){
 }
 
 /* ---------- 昼と夜の表示 ---------- */
-const PAL={
-  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
+const PAL={ // z:雪面が下がった所から上がった所まで7段階
+  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
   // 夜は青い光を使わず、面を暗くする。索道の線と支柱は、暗い地図でも見えるように明るい線で描く
-  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
+  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
 let K=PAL.day,night=false;
 const LAT=36.9235*Math.PI/180,LON=138.4466; // 野沢温泉。日の出と日の入りの計算に使う
 function sunAlt(t){ // 太陽の高さ（度）
@@ -283,7 +283,7 @@ const DIM=[0,.18,.34,.5,.64]; // 夜の明るさ 5 段階。黒い幕を重ね�
 function applyMode(){
   const n=set.mode==='night'||(set.mode!=='day'&&sunAlt(Date.now())<-3);
   document.documentElement.style.setProperty('--dim',n?DIM[5-set.lum]:0);if(n===night&&document.documentElement.dataset.m)return;
-  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;
+  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();
 }
 const lightFields=()=>{const[u,d]=sunTimes();return`<div class="seg">${[['auto','自動'],['day','標準'],['night','夜']].map(([k,n])=>`<button data-a="mode" data-v="${k}" aria-pressed="${set.mode===k}">${n}</button>`).join('')}</div><p>${set.mode==='auto'?`日の入りのあと暗くなると「夜」に、朝明るくなると「標準」に変わります。今日の日の出は ${hm(u)}、日の入りは ${hm(d)} です。`:set.mode==='night'?'いつも夜の表示にします。':'いつも標準の表示にします。'}</p>
   <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>
@@ -334,7 +334,7 @@ function reliefOf(p){ // 地形の陰影を、配色に合わせて染める
   for(const[op,col]of[['color',p.tint],['multiply',p.mul]]){x.globalCompositeOperation=op;x.fillStyle=col;x.fillRect(0,0,c.width,c.height)}relief.p=p;return relief.c=c;
 }
 const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),areaP=pathOf([M.area]),linkP=pathOf(M.links),roadP=pathOf(M.roads),liftP=pathOf(M.lifts.map(l=>l[2]));
-const foot=()=>['ebar','pbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
+const foot=()=>['ebar','pbar','zbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
 function resize(){
   vw=innerWidth;vh=innerHeight;dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
   const F=foot(),T=$('top').hidden?0:$('top').offsetHeight,B=F.offsetHeight;
@@ -382,7 +382,7 @@ function render(){
     if(duty){c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])}}
   const hit=k=>k.bb[0]<V[2]&&k.bb[2]>V[0]&&k.bb[1]<V[3]&&k.bb[3]>V[1];
   if(ghost&&!past&&!pick)for(const k of ghost)if(k.g!==0&&hit(k)){k.path??=pathOf([k.p]);c.lineCap='butt';c.lineWidth=k.w;c.strokeStyle=K.ghost;c.stroke(k.path)}
-  if(past){for(const k of past.ch){k.n=upTo(k,past.T);if(k.n>1&&hit(k))track(c,k.n*2===k.p.length?k:{g:k.g,w:k.w,p:k.p.slice(0,k.n*2)})}}
+  if(past?.z?.R)drawZ(c);else if(past){for(const k of past.ch){k.n=upTo(k,past.T);if(k.n>1&&hit(k))track(c,k.n*2===k.p.length?k:{g:k.g,w:k.w,p:k.p.slice(0,k.n*2)})}}
   else for(const k of pick?.ch||chunks)if(k.p.length>3&&hit(k))track(c,k);
   c.lineCap='round';c.strokeStyle=X.lift;c.lineWidth=1.6*u;c.stroke(liftP);
   if(cam.s>.35){c.fillStyle=K.dark;c.strokeStyle=K.pyl;c.lineWidth=1.2*u;const q=Math.max(1.2,3.2*u);for(let i=0;i<M.pylons.length;i+=2){c.beginPath();c.rect(M.pylons[i]-q,M.pylons[i+1]-q,2*q,2*q);c.fill();c.stroke()}}
@@ -407,12 +407,12 @@ function frame(){
   if(edit)drawEdit();if(pick)drawPick();else if(shift?.rec&&!past)drawRec();
   if(gapQ&&shift&&!still()){g.beginPath();trace(gapQ.p);g.setLineDash([9,7]);for(const[w,c]of[[7,K.halo],[3.4,K.warn]]){g.lineWidth=w;g.strokeStyle=c;g.stroke()}g.setLineDash([])}
   if(veh&&shift&&!past){const q=toScr(veh.dx,veh.dy);used.push([q[0]-46,q[1]-46,q[0]+46,q[1]+46])}
-  const PP=past?past.s.pins:pins;used.push([0,free[3]-40,250,free[3]]);
+  const PP=past?past.z?[]:past.s.pins:pins;used.push([0,free[3]-40,250,free[3]]);
   for(const p of PP){const q=toScr(p.x,p.y);used.push([q[0]-19,q[1]-46,q[0]+19,q[1]])}
   for(const l of labels){if(l.c?follow&&!still()&&l.c.i===here||l.c.road&&cam.s<.3:cam.s<.22)continue;const q=toScr(l.x,l.y);if(q[1]<free[1]||q[1]>free[3])continue;
-    if(l.c){let t=cname(l.c);if(cam.s<.16)t=t.replace(/ゲレンデ(?=.)|(ゲレンデ|コース)$/g,'');put((!past&&cstat(l.c)===2?'✓ ':'')+t,q[0],q[1],`600 ${cam.s<.16?13:15}px ${F}`,K.txt)}
+    if(l.c){let t=cam.s<.16?sname(l.c):cname(l.c);const z=past?.z?.T?.get(l.c.key);put((!past&&cstat(l.c)===2?'✓ ':'')+t+(z?`　${cmt(r5(z.d))} cm`:''),q[0],q[1],`600 ${cam.s<.16?13:15}px ${F}`,K.txt,!!z)}
     else put(l.t,q[0],q[1],`500 13px ${F}`,K.txt2)}
-  const V=past?past.at&&{...past.at,car:pastCar()}:veh&&shift?{x:veh.dx,y:veh.dy,h:veh.dh,on:groom,acc:gps?.acc,ok:gps&&(shift.demo||Date.now()-gps.t<10000)}:null;
+  const V=past?!past.z&&past.at&&{...past.at,car:pastCar()}:veh&&shift?{x:veh.dx,y:veh.dy,h:veh.dh,on:groom,acc:gps?.acc,ok:gps&&(shift.demo||Date.now()-gps.t<10000)}:null;
   if(V)drawVeh(V,true);
   if(!past)for(const t of tasks)if(t.x!=null&&!t.done)flag(t);
   for(const p of PP){const q=toScr(p.x,p.y);if(q[0]<-40||q[0]>vw+40||q[1]<-40||q[1]>vh+40)continue;const R=KINDS[p.k][2];
@@ -862,7 +862,7 @@ function machTab(keep){
 
 /* ---------- 作業の開始と終了 ---------- */
 function layout(){
-  const m=still()||ar,p=!m&&parked();$('top').hidden=$('bar').hidden=$('quick').hidden=$('power').hidden=!shift||!!m||!!p;$('ibar').hidden=!p;$('start').hidden=!!shift||!!m;$('ebar').hidden=!edit;$('pbar').hidden=!past;$('lbar').hidden=!pick;$('abar').hidden=$('ar').hidden=!ar;$('tools').hidden=!shift&&!m||!!ar||!!p;$('notice').style.display=m?'none':'';
+  const m=still()||ar,p=!m&&parked();$('top').hidden=$('bar').hidden=$('quick').hidden=$('power').hidden=!shift||!!m||!!p;$('ibar').hidden=!p;$('start').hidden=!!shift||!!m;$('ebar').hidden=!edit;$('pbar').hidden=!past||!!past.z;$('zbar').hidden=!past?.z;$('lbar').hidden=!pick;$('abar').hidden=$('ar').hidden=!ar;$('tools').hidden=!shift&&!m||!!ar||!!p;$('notice').style.display=m?'none':'';
   if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize()}
 function whole(){fit([-2300,-1850,2300,2350],14)}
 function begin(){
@@ -876,7 +876,7 @@ async function finish(){
   aim=null;setGroom(false);closeChunk();(shift.f??={}).name||=me();const s=summary();if(shift.demo){endDemo();openReport(s);return}
   saveFleet();hist.unshift(s);tasks=tasks.filter(t=>!t.done);db.set('tasks',tasks);if(zg)endZ();await Promise.all([db.set('hist',hist),db.set('shift',null),saveZ()]);
   pins=pins.filter(p=>p.k!=='winch');db.set('pins',pins);
-  leave();openReport(s);
+  leave();openReport(s);setTimeout(weighNew,1500);
 }
 function coursesBy(E=shift.eng,F=C.filter(c=>cstat(c)===2),D){ // 車両ごとに、圧雪したコースの名前を走った順に並べる。通り抜けただけのコースは入れない　E:始動の記録　F:完了にしたコース　D:終えた記録の担当コース
   const o={};for(const k of chunks){if(k.g===0)continue;const m=o[(E.findLast(e=>e.on<=k.t)||E[0])?.v]??=new Map();
@@ -943,6 +943,7 @@ function courseTab(keep){
   :c.road?`<div class="fld"><span>夏道の長さ</span><strong>${len1(c.lines.reduce((m,l)=>m+lenOf(l),0))}</strong></div><div class="fld"><span>道の幅</span>${stepper('cw',cwid(c),'m')}</div><p>ふだんは通り道として扱います。担当コースに選んだ日だけ、残りのコースに数えます。</p><button class="danger wide" data-a="unarea">夏道の登録を消す</button>`
   :`<div class="fld"><span>コースの幅<small>範囲を登録するまでの仮の幅です</small></span>${stepper('cw',cwid(c),'m')}</div><button data-a="area" data-v="${c.i}">圧雪範囲を登録</button>`}
   ${H.length?`<div><span>過去の圧雪</span><ul class="mini">${H.map(h=>`<li><button data-a="past" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${h.cov[c.key]}%</b></button></li>`).join('')}</ul></div>`:''}
+  ${(Z=>Z.length?`<div><span>雪面の高さ（前の日との差の目安）</span><ul class="mini">${Z.map(h=>{const[d,e]=h.z[c.key];return`<li><button data-a="hz" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${cmt(r5(d))} cm</b><small>${zword(d,e)}</small></button></li>`}).join('')}</ul></div>`:'')(o?hist.filter(h=>h.z?.[c.key]).slice(0,5):[])}
   <label for="rename">名前</label><input type="text" id="rename" maxlength="30" value="${esc(cname(c))}">
   <button data-a="goto">地図で見る</button></div>`:''}</li>`}).join('')||'<li><p style="padding:18px 0">あてはまるコースはありません。</p></li>'}</ul>`,{tabs:true,keep});
   const c=C[openC];if($('rename'))$('rename').onchange=e=>{const v=e.target.value.trim();(cp[c.key]??={}).name=v&&v!==c.name?v:undefined;saveKV('cp',cp);menu(true);hud()};
@@ -954,7 +955,7 @@ function courseTab(keep){
     if(a==='cw'){(cp[c.key]??={}).w=c.road?clamp(cwid(c)+ +v,3,20):clamp(cwid(c)+5*v,5,150);saveKV('cp',cp);layoutCourses();menu(true);hud()}
     if(a==='area')areaSheet(v==null?null:C[v]);if(a==='road')areaSheet(null,true);
     if(a==='unarea'){if(!sure){sure=true;b.textContent='もう一度押すと消えます';return}const k=c.key,o=areas[k];delete areas[k];saveKV('areas',areas);if(c.own){tasks=tasks.filter(t=>t.c!==k);saveKV('tasks',tasks)}openC=null;buildC();menu(true);hud()}
-    if(a==='past')openPast(+v,c);
+    if(a==='past')openPast(+v,c);if(a==='hz')openPast(+v,c).then(()=>{if(past)openZ(c)});
     if(a==='goto'){closeSheet();setFollow(false);fit(boundsOf(c),50)}
   };
 }
@@ -1610,9 +1611,9 @@ function recut(P,id){ // 直した線を含むまとまりだけを、記録の�
 function saveMend(){
   const P=pick,s=P.s,sh=shift,[up,dn]=mended(P),{add,del}=recut(P,(s||sh).id),back=()=>{closeSheet();closeMap();P.back?.()};let rev; // rev:取り消し
   if(s){ // 終えた記録。日報の距離とコースも数え直す
-    const{_c,...rec}=s,was=structuredClone(rec),put=(A,D)=>{P.ch0=swapped(P.ch0,A,D);if(s._c)s._c=P.ch0;else db.swap(A,D,'hist',hist);if(ghost?.id===s.id){const{id,day}=ghost;ghost=Object.assign([...P.ch0],{id,day})}};
+    const{_c,_z,_d,...rec}=s,was=structuredClone(rec),put=(A,D)=>{P.ch0=swapped(P.ch0,A,D);if(s._c)s._c=P.ch0;else db.swap(A,D,'hist',hist);if(ghost?.id===s.id){const{id,day}=ghost;ghost=Object.assign([...P.ch0],{id,day})}};
     recount(s,swapped(P.ch0,add,del));s.mend=P.at;unprint(s);put(add,del);
-    rev=()=>{if(!hist.includes(s))return;for(const k in s)if(k!=='_c')delete s[k];Object.assign(s,was);put(del,add);back()};
+    rev=()=>{if(!hist.includes(s))return;for(const k in s)if(k[0]!=='_')delete s[k];Object.assign(s,was);put(del,add);back()};
   }else{
     const st={...sh.stat},m=sh.mend,b4=C.map(pct),put=(A,D)=>{runDist=chunks.reduce((m,k)=>k.g!==0&&k.run===run?m+lenOf(k.p):m,0);if(!sh.demo)db.swap(A,D,'shift',sh);stale=dirty=true;hud()};
     sh.mend=P.at;chunks=swapped(chunks,add,del);recover();for(const c of C)if(pct(c)>=3?cstat(c)===0:cstat(c)===1&&b4[c.i]>=3)sh.stat[c.key]=pct(c)>=3?1:0;put(add,del);
@@ -1635,19 +1636,23 @@ const upTo=(k,T)=>{if(!k.s)return k.t<=T?k.p.length/2:0;let n=0;while(n<k.s.leng
 const endOf=k=>k.t+(k.s?k.s[k.s.length-1]*1000:0);
 async function openPast(i,c){
   if(hist[i].man){openReport(hist[i],true);return}
-  const s=hist[i],ch=(await chunksOf(s)).filter(k=>k.p.length>3).sort((a,b)=>a.t-b.t);
+  const s=hist[i],[ck,alt]=await Promise.all([chunksOf(s),altOf(s)]),ch=ck.filter(k=>k.p.length>3).sort((a,b)=>a.t-b.t);
   if(!ch.length){openReport(s,true);toast('走行データがないため、日報だけを開きます');return}
-  closeSheet();setFollow(false);
-  past={i,s,c,ch,t0:ch[0].t,t1:Math.max(...ch.map(endOf)),play:false,at:null};past.T=past.t1;
+  closeSheet();setFollow(false);$('pz').hidden=!alt?.d?.length;
+  past={i,s,c,ch,alt:alt?.d?.length?alt:null,t0:ch[0].t,t1:Math.max(...ch.map(endOf)),play:false,at:null};past.T=past.t1;
   const b=[1e9,1e9,-1e9,-1e9];if(c)b.splice(0,4,...boundsOf(c));else for(const k of ch){grow(b,k.bb[0],k.bb[1]);grow(b,k.bb[2],k.bb[3])}
   pastHud();layout();fit([b[0]-20,b[1]-20,b[2]+20,b[3]+20],30);
+}
+function altAt(p){ // 再生している時刻の標高。iPhoneの高度から、付けた高さを引いた値
+  const{d,h,o=0}=p.alt,t=(p.T-p.s.start)/1000+o;let a=0,b=d.length/ZN-1;while(a<b){const m=a+b+1>>1;if((d[m*ZN]&65535)<=t)a=m;else b=m-1} // o:見本の記録だけ、時刻のはじまりが違う
+  if(a+1<d.length/ZN&&Math.abs((d[(a+1)*ZN]&65535)-t)<Math.abs((d[a*ZN]&65535)-t))a++;return Math.abs((d[a*ZN]&65535)-t)>60?'標高 –':`標高 ${Math.round(d[a*ZN+3]/10-h)} m`;
 }
 function pastHud(){
   const p=past;let last=null;for(const k of p.ch){const n=upTo(k,p.T);if(n>0)last=[k,n]}
   if(last){const[k,n]=last,j=Math.max(0,n-2);let x=k.p[2*n-2],y=k.p[2*n-1];
     if(p.play&&k.s&&n<k.s.length){const a=k.t+k.s[n-1]*1000,b=k.t+k.s[n]*1000,f=b>a?clamp((p.T-a)/(b-a),0,1):0;x+=(k.p[2*n]-x)*f;y+=(k.p[2*n+1]-y)*f}
     const dx=n>1?k.p[2*n-2]-k.p[2*j]:(k.p[2]-k.p[0]),dy=n>1?k.p[2*n-1]-k.p[2*j+1]:(k.p[3]-k.p[1]);p.at={x,y,h:Math.atan2(dx,dy),on:k.g!==0,ok:true,acc:0}}
-  $('pday').textContent=day(p.s.start).slice(5);$('ptime').textContent=hm(p.T);$('psum').textContent=`圧雪 ${km(p.s.dist)} km　${p.s.done.length}コース完了`;
+  $('pday').textContent=day(p.s.start).slice(5);$('ptime').textContent=hm(p.T);$('palt').textContent=p.alt?altAt(p):'';$('psum').textContent=`圧雪 ${km(p.s.dist)} km　${p.s.done.length}コース完了`;
   $('prange').value=Math.round((p.T-p.t0)/(p.t1-p.t0||1)*1000);$('pplay').setAttribute('aria-label',p.play?'止める':'再生');$('pplay').innerHTML=p.play?'<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
   $('pprev').disabled=nextDay(1)<0;$('pnext').disabled=nextDay(-1)<0;$('pghost').setAttribute('aria-pressed',ghost===p.ch||ghost?.id===p.s.id);dirty=true;
 }
@@ -1665,6 +1670,51 @@ $('pmend').onclick=()=>{const{s,c}=past;openMend(s,()=>openPast(hist.indexOf(s),
 $('prep').onclick=()=>openReport(past.s,true);
 $('pghost').onclick=()=>{if(ghost?.id===past.s.id){ghost=null;toast('重ねるのをやめました')}else{ghost=past.ch;ghost.id=past.s.id;ghost.day=md(past.s.start);toast('作業中の地図に、この日の圧雪を薄く重ねます')}pastHud()};
 $('pclose').onclick=()=>{past=null;cam.rot=0;layout();if(shift&&veh)setFollow(true);else whole()};
+
+/* ---------- 雪面の高さを、前の日と比べる ---------- */
+// 計算は height.js。コースごとの差は、終えた記録の z {コース:[差,誤差(cm),比べた日の始動]} に、地図の色は dif-<記録の番号> に残し、次からは計算し直さない
+const ZV=1,altOf=async h=>h.man?null:h._z||await db.get('alt-'+h.id); // ZV:計算のしかたの版。変えたら上げる　_z:デモの記録の高度
+const before=s=>{const d=new Date(s.start).setHours(0,0,0,0);return hist.filter(h=>!h.man&&h!==s&&h.start<d&&d-h.start<30*864e5).sort((a,b)=>b.start-a.start).slice(0,12)}; // 前の日までの記録を、新しい順に
+let zq=Promise.resolve();
+const weigh=s=>zq=zq.catch(()=>{}).then(()=>weigh1(s)).catch(()=>null); // 1件ずつ順に計算する
+async function weigh1(s){ // コースごとに、同じ所を走った直近の日を探して比べる
+  const P=before(s),from=P.map(h=>h.id).join(),old=s._d||(s.demo?null:await db.get('dif-'+s.id));if(old?.v===ZV&&old.from===from)return old;
+  const a=await altOf(s);if(!a?.d?.length)return null;
+  const cs=C,env={elev,courseAt},B=HT.read(a,env),R={v:ZV,from,C:[],m:null},m=[],day0=t=>new Date(t).setHours(0,0,0,0);
+  const left=B?new Map([...HT.cover(B)].filter(([,g])=>g.size>=25)):new Map(),order=[...left.keys()];
+  for(const h of P){if(!left.size)break;const b=await altOf(h),A=b?.d?.length?HT.read(b,env):null;if(!A)continue;
+    const cv=HT.cover(A),hit=[...left].filter(([k,g])=>{const q=cv.get(k);let n=0;if(q)for(const c of g)n+=q.has(c);return n>=Math.max(25,g.size*.25)}).map(([k])=>k);if(!hit.length)continue; // 重なりが少ない日は飛ばす
+    const r=await HT.compare(A,B,Math.round((day0(s.start)-day0(h.start))/864e5));
+    for(const k of hit){const q=r.C.get(k);left.delete(k);R.C.push([cs[k].key,Math.round(q.d*100),Math.max(1,Math.round(q.se*100)),h.start,k])}
+    for(let i=0;i<r.cells.length;i+=4)if(hit.includes(r.cells[i+3]))m.push(r.cells[i],r.cells[i+1],Math.round(clamp(r.cells[i+2],-300,300)*100),order.indexOf(r.cells[i+3]))}
+  for(const k of left.keys())R.C.push([cs[k].key,null,null,null,k]);
+  R.C=R.C.sort((a,b)=>order.indexOf(a[4])-order.indexOf(b[4])).map(q=>q.slice(0,4));R.m=Int16Array.from(m); // m:[x,y,差(cm),Cの中の番号,…]
+  if(!hist.includes(s))return null;
+  const z=Object.fromEntries(R.C.filter(q=>q[1]!=null).map(([k,...v])=>[k,v]));if(Object.keys(z).length)s.z=z;else delete s.z;if(s.demo)s._d=R;else{db.set('dif-'+s.id,R);saveKV('hist',hist)}
+  return R;
+}
+const weighNew=()=>{const s=hist.find(h=>!h.man);if(s&&!s.z&&Date.now()-s.end<3*864e5)weigh(s)}; // 終えたばかりの記録は、開く前に計算しておく
+const r5=v=>Math.round(v/5)*5,cmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v),zword=(d,e)=>{const z=Math.abs(d)/e,w=d>0?'上がった':'下がった';return z>=2?w:z>=1?w+'見込み':Math.abs(d)<10&&e<=10?'ほぼ同じ':'はっきりしない'}; // 差が誤差の2倍を超えたら言い切る
+const zstep=v=>{const a=Math.abs(v);return a<10?0:Math.sign(v)*(a<30?1:a<50?2:3)};
+async function openZ(c){ // c:はじめに寄せるコース
+  const p=past;p.z={R:null};zHud();layout();const R=await weigh(p.s);if(past!==p||!p.z)return;p.z={R:R||{C:[],m:[]}};zHud();layout();zFit(c);
+}
+function zFit(c){const m=past.z.R.m,b=[1e9,1e9,-1e9,-1e9];if(c)b.splice(0,4,...boundsOf(c));else for(let i=0;i<m.length;i+=4)grow(b,m[i],m[i+1]);if(b[0]<b[2])fit([b[0]-15,b[1]-15,b[2]+15,b[3]+15],26);dirty=true}
+function zHud(){
+  const R=past.z.R,L=(R?.C||[]).map(([k,d,e,at])=>({c:C.find(c=>c.key===k),d,e,at})).filter(q=>q.c),on=L.filter(q=>q.d!=null),D=[...new Set(on.map(q=>q.at))],one=D.length===1;
+  $('zday').textContent=md(past.s.start);$('zsub').textContent=!R?'前の日の記録と比べています。':on.length?one?`${md(D[0])}と比べた目安`:'前に同じ所を走った日と比べた目安':'比べられる前の日の記録が、まだありません。同じコースの高度が2日分たまると、ここに出ます。';
+  $('zlist').innerHTML=L.map(({c,d,e,at})=>{if(d==null)return on.length?`<li><button class="zr" data-k="${c.i}"><span>${esc(sname(c))}<small>前の記録なし</small></span></button></li>`:'';
+    const w=zword(d,e),q=v=>clamp(50+v/2,0,100),s=/^上|^下/.test(w)?d>0?'u':'d':'';return`<li><button class="zr" data-k="${c.i}"><span>${esc(sname(c))}<small>${w}${one?'':`　${md(at)}と`}</small></span><i class="zb" aria-hidden="true"><b style="left:${q(d-e)}%;right:${100-q(d+e)}%"></b><u class="${s}" style="left:${q(d)}%"></u></i><strong>${cmt(r5(d))}<small>±${Math.max(5,r5(e))} cm</small></strong></button></li>`}).join('');
+  $('zlist').hidden=$('zkey').hidden=$('znote').hidden=!on.length;$('zkey').querySelectorAll('i').forEach((e,i)=>{e.style.background=K.z[i]});past.z.T=new Map(on.map(q=>[q.c.key,q]));stale=dirty=true;
+}
+$('zlist').onclick=e=>{const b=e.target.closest('[data-k]');if(b)zFit(C[b.dataset.k])};
+$('pz').onclick=()=>openZ(past.c);$('zclose').onclick=()=>{past.z=null;layout();pastHud();const b=[1e9,1e9,-1e9,-1e9];for(const k of past.ch){grow(b,k.bb[0],k.bb[1]);grow(b,k.bb[2],k.bb[3])}fit([b[0]-20,b[1]-20,b[2]+20,b[3]+20],30)};
+function drawZ(c){ // 升目を1画素にした絵を作り、引き伸ばして描く。なめらかにつながり、継ぎ目も出ない。はっきりしないコースは薄くする
+  const z=past.z,m=z.R.m,S=HT.CELL;if(!m.length)return;
+  if(z.p!==K){const b=[1e9,1e9,-1e9,-1e9];for(let i=0;i<m.length;i+=4)grow(b,m[i],m[i+1]);const A=z.R.C.map(([,d,e])=>d==null?0:Math.abs(d)<e?.6:1),w=Math.round((b[2]-b[0])/S)+3,h=Math.round((b[3]-b[1])/S)+3,cv=document.createElement('canvas'),x=cv.getContext('2d');cv.width=w;cv.height=h;
+    for(let i=0;i<m.length;i+=4){x.globalAlpha=A[m[i+3]];x.fillStyle=K.z[zstep(m[i+2])+3];x.fillRect(Math.round((m[i]-b[0])/S)+1,h-2-Math.round((m[i+1]-b[1])/S),1,1)}Object.assign(z,{p:K,cv,b:[b[0]-1.5*S,b[1]-1.5*S,w*S,h*S]})}
+  c.save();c.scale(1,-1);c.imageSmoothingEnabled=true;c.drawImage(z.cv,z.b[0],-z.b[1]-z.b[3],z.b[2],z.b[3]);c.restore();
+}
 
 function logTab(keep){
   const s=shift&&summary();
@@ -1742,7 +1792,7 @@ async function openReport(s,old){ // old:「記録」から開いたとき。削
     if(a==='out'&&await giveFile(file))markOut(groups(R));
     if(a==='copy'){try{await navigator.clipboard.writeText(t);toast('日報をコピーしました')}catch(e){const r=document.createRange();r.selectNodeContents($('rtext'));getSelection().removeAllRanges();getSelection().addRange(r);toast('文章を選択しました。コピーしてください')}}
     if(a==='share')navigator.share({text:t}).catch(()=>{});
-    if(a==='del'){if(!sure){sure=true;b.textContent=s.man?'もう一度押すと消えます':'もう一度押すと、走行データも消えます';return}if(!shift?.demo){for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);if(!s.man)db.set('alt-'+s.id,null)}hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
+    if(a==='del'){if(!sure){sure=true;b.textContent=s.man?'もう一度押すと消えます':'もう一度押すと、走行データも消えます';return}if(!shift?.demo){for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);if(!s.man)for(const k of['alt-','dif-'])db.set(k+s.id,null)}hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
   };
   await new Promise(r=>setTimeout(r,40)); // 先に画面を出してから描く
   const B=[];for(const d of pagesOf(R)){B.push(await NP.render(d,true));if(my!==pno||!$('paper'))return}
@@ -1905,7 +1955,7 @@ async function packSheet(){ // 日報と走行データも入れて、1つのフ
   const my=++pno;let f=null;
   sheet('ファイルに保存','<p id="pinfo" role="status">記録を集めています。</p><button class="pri wide" data-a="ok" disabled>保存・送る</button><p>保存先は、次に出る画面の「“ファイル”に保存」で選べます。無線表の名前や番号も入るので、ほかの人に渡すときは気をつけてください。</p>',{short:true});
   act=async()=>{if(!f)return;if(framed)toast('保存は、公開ページで開いたときに使えます');else if(await giveFile(f)){closeSheet();toast('ファイルを保存しました')}};
-  const P=[JSON.stringify({...regist(),v:2,hist:hist.map(({_c,...h})=>h)}).slice(0,-1),',"chunks":['];let n=0;
+  const P=[JSON.stringify({...regist(),v:2,hist:hist.map(({_c,_z,_d,...h})=>h)}).slice(0,-1),',"chunks":['];let n=0;
   for(const h of hist){const L=h.man?[]:h._c||(await db.chunks(h.id))||[];if(my!==pno||!$('pinfo'))return;for(const k of L)P.push((n++?',':'')+JSON.stringify({id:k.id,shift:k.shift,run:k.run,w:k.w,g:k.g,p:k.p,t:k.t,s:k.s,e:k.e}))}
   P.push('],"alt":{');n=0;for(const h of hist.filter(h=>!h.man).slice(0,40)){const a=await db.get('alt-'+h.id);if(my!==pno||!$('pinfo'))return;if(a?.d?.length)P.push(`${n++?',':''}"${h.id}":${JSON.stringify({h:a.h,d:b64(a.d)})}`)} // 高度は、新しい40日分
   P.push('}}');f=new File(P,`圧雪マップの記録_${ymd(Date.now())}.json`,{type:'application/json'});
@@ -2167,15 +2217,20 @@ function demoLists(t){
 function demoEngine(ago,start,end){const on=start-20*6e4,off=end+20*6e4,m1=[3482.5,6120.4,3475.9][ago-1];
   return{ws:start,we:end,demo:true,cars:[{name:ago===2?'5号車':'2号車',eng:[{on,off}],run:off-on,idles:[{k:'start',t:on,to:start},{k:'end',t:end,to:off}],m0:r1(m1-(off-on)/36e5),m1,fuel:[{l:[165,140,150][ago-1],t:off,p:['中腹','第2車庫','第1車庫'][ago-1],...(ago===1?{a:8}:{})}],maint:[],due:[]}],
     f:{wx:[['晴'],['雪'],['曇','雪']][ago-1],in:hhmm(on-30*6e4),out:hhmm(off+20*6e4),name:'見本B',oth:[],per:{[ago===2?'5号車':'2号車']:{chk:Object.fromEntries(NP.CHK.map((_,i)=>[i,{ok:true}]))}}},stands:stands()}}
+function demoAlt(ago){ // 見本の高度。雪面の起伏と前の日からの変化に、iPhoneのゆっくりしたずれを混ぜる
+  const L=[],g=find('長坂ゲレンデ').main,q=(t,x,y)=>{const c=courseAt(x,y),w=Math.sin(x/53+y/71)+Math.cos(x/47-y/61),d=ago===1?({上ノ平ゲレンデ:.8,パラダイスゲレンデ:-.7}[C[c]?.key]||0)+.2*w:0,e=.25*Math.sin(t/1500+2*ago)+.12*Math.sin(t/420+ago)+ago*.8+.12*Math.sin(t*7.3);
+    L.push(...[t,x*10,y*10,((elev(x,y)||0)+5+1.2*Math.sin(x/37)*Math.cos(y/41)+d+e)*10,40,40,3].map(Math.round))},stay=t=>{for(let i=0;i<40;i++)q(t+i*30,g[0]+90,g[1]-60)};
+  stay(0);let T=0;for(const k of chunks)for(let i=0;i<k.p.length;i+=2)q(T=1200+(k.t-chunks[0].t)/1000+k.s[i/2],k.p[i],k.p[i+1]);stay(T+60);return{h:2,o:1200,d:Int16Array.from(L)};
+}
 function demoHist(){ // 見本の過去3日分
-  const D=[[1,17,[['上ノ平ゲレンデ',7],['パラダイスゲレンデ',7]]],[2,18,[['長坂ゲレンデ',7],['日影ゲレンデAコース',7]]],[3,17,[['やまびこゲレンデAコース',7],['やまびこゲレンデBコース',5]]]],w=gwid()-.4,keep=shift;
+  const D=[[1,17,[['上ノ平ゲレンデ',7],['パラダイスゲレンデ',7]]],[2,18,[['長坂ゲレンデ',7],['日影ゲレンデAコース',7],['上ノ平ゲレンデ',7],['パラダイスゲレンデ',7]]],[3,17,[['やまびこゲレンデAコース',7],['やまびこゲレンデBコース',5]]]],w=gwid()-.4,keep=shift;
   for(const[ago,h,cs]of D){const d=new Date();d.setDate(d.getDate()-ago);let T=d.setHours(h,10,0,0);const start=T;clock=()=>T;chunks=[];cur=null;seq=0;shift={id:'demo-'+ago,start,stat:{},memo:'',demo:true};
     for(const[k,n]of cs){const c=find(k);if(cur){closeChunk();}
       for(let i=0;i<n;i++){const l=lane(c.main,-cwid(c)/2+w/2+i*w);if(i%2)l.reverse();
         const e=chunks.at(-1);if(!i&&e){const a=e.p.slice(-2),D=Math.hypot(a[0]-l[0][0],a[1]-l[0][1]),m=Math.ceil(D/20);for(let j=0;j<=m;j++){T+=5000;paint(a[0]+(l[0][0]-a[0])*j/m,a[1]+(l[0][1]-a[1])*j/m,false)}closeChunk()}
         for(const q of l){T+=2600;paint(...q)}closeChunk();T+=25000}}
     recover();const done=cs.filter(([k])=>pct(find(k))>=90).map(([k])=>k);
-    hist.push({id:shift.id,start,end:T,dist,trav,area:area(),done,doing:cs.map(c=>c[0]).filter(k=>!done.includes(k)).map(k=>`${k}（${pct(find(k))}%）`),memo:'',...demoEngine(ago,start,T),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),duty:cs.map(c=>c[0]),tasks:[],pins:[],_c:chunks})}
+    hist.push({id:shift.id,start,end:T,dist,trav,area:area(),done,doing:cs.map(c=>c[0]).filter(k=>!done.includes(k)).map(k=>`${k}（${pct(find(k))}%）`),memo:'',...demoEngine(ago,start,T),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),duty:cs.map(c=>c[0]),tasks:[],pins:[],_c:chunks,_z:demoAlt(ago)})}
   clock=()=>Date.now();chunks=[];cur=null;seq=0;dist=trav=0;shift=keep;
 }
 function stepDemo(dt){
@@ -2195,11 +2250,11 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
   buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
   if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
-  else{layout();whole();autoPlan()}
+  else{layout();whole();autoPlan();setTimeout(weighNew,4000)}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller;sw?.register('sw.js').catch(()=>{});
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={readAll,elev,get zlog(){return zlog},crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }
