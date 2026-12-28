@@ -2,11 +2,11 @@
 @font-face{font-family:Fig;src:url(figures.woff2) format("woff2");font-weight:600;font-display:swap}
 :root{color-scheme:dark;
 --bg:#0d151e;--panel:#15202c;--raise:#213140;--high:#2e4356;--line:#2a3b4b;--ink:#f1f6f9;--soft:#a3b6c6;
---snow:#e6eef4;--rib:#bccddb;--on:#12202e;--red:#d42f2b;--onred:#fff;--pink:#ffb0a8;--warn:#ffc833;--onw:#1b1500;--mark:#9fdcff;--sel:var(--snow);--onsel:var(--on);--alert:var(--warn);--shade:rgba(5,9,14,.62);
+--snow:#e6eef4;--rib:#bccddb;--on:#12202e;--red:#d42f2b;--onred:#fff;--pink:#ffb0a8;--warn:#ffc833;--onw:#1b1500;--mark:#9fdcff;--duty:#e0503f;--sel:var(--snow);--onsel:var(--on);--alert:var(--warn);--shade:rgba(5,9,14,.62);
 --t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
 /* 夜の表示：青と白い面をなくし、暗い所に慣れた目を保つ */
 :root[data-m=night]{--bg:#0a0705;--panel:#130e0a;--raise:#21180f;--high:#33251a;--line:#2b2018;--ink:#dfb083;--soft:#b28a62;
---snow:#b08a60;--rib:#8d6d4a;--on:#140d06;--red:#7d2618;--onred:#ffd0a4;--pink:#e58d6b;--warn:#d98e2e;--onw:#120a02;--mark:#d9b592;--sel:#503b27;--onsel:#f3c999;--alert:#bd7a24;--shade:rgba(0,0,0,.66)}
+--snow:#b08a60;--rib:#8d6d4a;--on:#140d06;--red:#7d2618;--onred:#ffd0a4;--pink:#e58d6b;--warn:#d98e2e;--onw:#120a02;--mark:#d9b592;--duty:#ff8a68;--sel:#503b27;--onsel:#f3c999;--alert:#bd7a24;--shade:rgba(0,0,0,.66)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;overflow:hidden;background:var(--bg)}
@@ -201,6 +201,7 @@ input[type=date]{display:block;-webkit-appearance:none;appearance:none;width:100
 #ebar p,#pbar p,#lbar p,#abar p{font-size:14px;color:var(--soft);line-height:1.45}
 #ebar .two button,#lbar .two button{min-height:58px;font-size:17px}
 #lbar{gap:10px}#lbar .days{background:var(--panel);border-radius:14px}#lday{font-size:17px}#linfo b{font-size:20px;line-height:1.35;color:var(--ink);font-variant-numeric:tabular-nums}#linfo small{display:block;font-size:14px}
+#lcs{min-height:48px;margin-inline:calc(-1*(var(--l) + 16px)) calc(-1*(var(--r) + 16px));padding-inline:calc(var(--l) + 16px) calc(var(--r) + 16px)}#lcs button{display:flex;align-items:center;gap:8px;color:var(--soft)}#lcs button::before{content:"";width:16px;height:4px;border-radius:2px;background:var(--soft);opacity:.6}#lcs small{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}#lcs [aria-pressed=true]{color:var(--onsel)}#lcs [aria-pressed=true]::before{background:var(--duty);opacity:1}#lbar.map .days{display:none}
 #lbar.mend .days{display:block;background:none;text-align:left}#lbar.mend #lday{font-size:14px;font-weight:500;color:var(--soft)}
 .days{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;align-items:center;text-align:center}.days button{padding:0;height:52px;display:grid;place-items:center;background:none}
 #pline{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:12px;align-items:center}#pplay{width:58px;height:58px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--snow);color:var(--on)}
@@ -230,6 +231,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
  #toast{bottom:calc(var(--b) + 12px)}
  #start,#ebar,#pbar,#lbar,#abar,#ibar{left:auto;top:0;width:calc(var(--r) + 340px);border-radius:0;margin:0;align-content:safe center}
  #ebar .two button,#lbar .two button{min-height:48px;font-size:15px;padding-inline:4px}
+ #lbar{gap:6px;padding-block:calc(var(--t) + 8px) calc(var(--b) + 8px)}#lbar h2{font-size:17px}#lbar button,#lcs{min-height:42px}#linfo b{font-size:18px}#linfo small{font-size:13px;line-height:1.4}
  #start,#ibar{--k:104px;width:calc(var(--r) + 420px);gap:7px;padding-block:8px}#start h1{font-size:17px}#start p{font-size:13px}#snav button{min-height:54px;gap:2px}#scar{padding-block:4px;grid-template-columns:auto 1fr;column-gap:12px;align-items:baseline}#scar b{font-size:24px;grid-row:2}#scar em{font-size:20px;grid-row:2}#scar span,#scar i{grid-column:1/-1}#scar i{margin:0}
  #sdemo{min-height:40px}#idue{font-size:13px;padding-block:5px}#ittl{font-size:17px}#isub{font-size:13px}#ihead{margin-top:2px}#ihead button{min-height:44px}
  #ibar .trio button{min-height:44px;padding-block:1px}#iplan button{min-height:44px;padding-block:1px;display:flex;justify-content:space-between;align-items:center;gap:8px}#iplan b{font-size:16px;white-space:nowrap}
