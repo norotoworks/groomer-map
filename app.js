@@ -39,7 +39,7 @@ function await0(){
 let warned=false;function saveFailed(){if(!warned){warned=true;toast('記録を保存できませんでした。空き容量を確認してください')}}
 
 /* ---------- 状態 ---------- */
-let set={w:5,cw:30,warn:50,sound:true,auto:true,mode:'auto',lum:5,photo:false,stands:[],me:'',words:{},row:null}; // auto:始業のアイドルが終わったら圧雪を始める　mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名　words:配車表の場所の言葉 {言葉:[コース]}　row:配車表の自分の行 {n:氏名,k:同じ氏名の何人目か}
+let set={w:5,cw:30,warn:50,sound:true,auto:true,mode:'auto',lum:5,photo:false,stands:[],me:'',words:{},row:null,mh:2}; // mh:雪面からiPhoneまでの高さ(m)　auto:始業のアイドルが終わったら圧雪を始める　mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名　words:配車表の場所の言葉 {言葉:[コース]}　row:配車表の自分の行 {n:氏名,k:同じ氏名の何人目か}
 let cp={};        // コースごとの設定 {元の名前:{name,w,skip}}
 let pins=[];      // 危険箇所
 let hist=[];      // 終えた作業の要約
@@ -196,8 +196,22 @@ function goOn(){ // アプリが読み込み直されたとき、圧雪中だっ
   tail=t;run=t.run;runDist=chunks.reduce((m,q)=>q.g!==0&&q.run===run?m+lenOf(q.p):m,0);return groom=true;
 }
 
+/* ---------- 高度の記録 ---------- */
+// iPhoneの高度を、位置と時刻と一緒に残す。8mか数秒ごとに1つにまとめる。止まっている間も残し、始動と終業の場所での値を、日ごとのずれを直すのに使う
+const ZN=7; // 1つ分の数：始動からの秒、x、y、高度、水平の誤差、高さの誤差（どれも10cm単位）、測った回数。秒は9時間を超えると負の数で残るので、読むときに &65535 で戻す
+let zlog=[],zg=null,zs=0; // zg:まとめている途中　zs:保存した数
+function endZ(){const n=zg.n,q=v=>Math.round(clamp(v/n*10,-32000,32000));zlog.push(Math.round(clamp((zg.t/n-shift.start)/1000,0,65535)),q(zg.x),q(zg.y),q(zg.z),q(zg.a),q(zg.q),n);zg=null}
+function logZ(f){
+  if(f.z==null||!(f.za>0)||f.za>60||f.acc>ACC_MAX)return;const t=clock();
+  if(zg){const d=Math.hypot(f.x-zg.x0,f.y-zg.y0),s=(t-zg.t0)/1000;if(d>=8||s>=(d<3?30:6)||s<0)endZ()}
+  zg??={x0:f.x,y0:f.y,t0:t,x:0,y:0,z:0,t:0,a:0,q:0,n:0};zg.x+=f.x;zg.y+=f.y;zg.z+=f.z;zg.t+=t;zg.a+=f.acc;zg.q+=f.za;zg.n++;
+}
+const packZ=()=>({v:1,h:set.mh,d:Int16Array.from(zlog)});
+function saveZ(){if(!shift||shift.demo||zlog.length===zs)return;zs=zlog.length;return db.set('alt-'+shift.id,packZ())}
+setInterval(saveZ,60000);
+
 /* ---------- 測位 ---------- */
-function feed(f){ // f:{x,y,acc,v,h,t}
+function feed(f){ // f:{x,y,acc,v,h,t,z:高度,za:高さの誤差}
   const old=veh;gps=f;geoErr='';
   if(!veh)veh={x:f.x,y:f.y,h:f.h??0,dx:f.x,dy:f.y,dh:f.h??0,ax:f.x,ay:f.y};
   veh.x=f.x;veh.y=f.y;
@@ -213,13 +227,14 @@ function feed(f){ // f:{x,y,acc,v,h,t}
       if(!(cur&&f.v<1&&Math.hypot(f.x-cur.p.at(-2),f.y-cur.p.at(-1))<8))paint(f.x,f.y,groom); // 止まっているときの測位のゆれは、線にしない
       const v=tail?.v??2.5;tail=groom?{x:f.x,y:f.y,t:f.t,v:f.v>.6?v+(f.v-v)*.1:v,run}:null}
   }
+  if(shift&&!shift.demo)logZ(f);
   lastPt=f;here=courseAt(f.x,f.y);checkPins();hud();dirty=true;
 }
 function onGeo(p){
   const c=p.coords,[x,y]=toXY(c.latitude,c.longitude);
   let v=c.speed;if(v==null||v<0){const l=lastPt,s=l?(p.timestamp-l.t)/1000:0;v=s>.3?Math.hypot(x-l.x,y-l.y)/s:0}
   const h=c.heading==null||isNaN(c.heading)||c.heading<0?null:c.heading*Math.PI/180;
-  feed({x,y,acc:c.accuracy,v,h,t:p.timestamp});
+  feed({x,y,acc:c.accuracy,v,h,t:p.timestamp,z:c.altitude,za:c.altitudeAccuracy});
 }
 function onGeoErr(e){
   geoErr=e.code===1?'denied':'wait';hud();
@@ -231,7 +246,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible'){dirty=true;if(ar?.stream&&!ar.stream.active)openCam();if(shift&&!shift.demo){keepAwake();startGPS()}}
   else keepLast();
 });
-function keepLast(){if(!shift||shift.demo)return;if(cur&&cur.p.length>3)db.putChunk(cur);if(tail)shift.tail=tail;else delete shift.tail;saveShift()} // 隠れている間に閉じられても、続きから始められるようにする
+function keepLast(){if(!shift||shift.demo)return;if(cur&&cur.p.length>3)db.putChunk(cur);if(tail)shift.tail=tail;else delete shift.tail;saveShift();saveZ()} // 隠れている間に閉じられても、続きから始められるようにする
 addEventListener('pagehide',keepLast);
 
 /* ---------- 危険箇所への接近 ---------- */
@@ -487,7 +502,7 @@ function hud(){
   nextTask();aimHud();recHud();gapHud();if(!shift)return;const c=here>=0?C[here]:null,w=!shift.demo&&(!gps||Date.now()-gps.t>10000);
   $('cname').textContent=c?cname(c):veh?'コース外':'位置を待っています';$('cprog').style.visibility=c?'visible':'hidden';
   $('cbar').style.width=(c?pct(c):0)+'%';$('cpct').textContent=c?pct(c)+'%':'';
-  $('spd').textContent=gps&&!w?Math.round(gps.v*3.6):'–';const e=veh?elev(veh.x,veh.y):null;$('ele').textContent=e==null?'–':Math.round(e);
+  $('spd').textContent=gps&&!w?Math.round(gps.v*3.6):'–';const e=!veh?null:gps?.z!=null&&!w?gps.z-set.mh:elev(veh.x,veh.y);$('ele').textContent=e==null?'–':Math.round(e); // iPhoneで測った雪面の高さ。測れないときは、地図の標高
   $('gps').textContent=gps&&!w?Math.round(gps.acc):'–';$('gpsbox').classList.toggle('bad',w||gps?.acc>10);
   $('main').classList.toggle('on',groom);$('mlabel').textContent=groom?'圧雪中':'圧雪を開始';
   $('msub').textContent=groom?`押すと停止　${km(runDist)} km`:`幅 ${gwid().toFixed(1)} m で塗る`;
@@ -851,15 +866,15 @@ function layout(){
   if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize()}
 function whole(){fit([-2300,-1850,2300,2350],14)}
 function begin(){
-  unlock();autoPlan();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=null;groom=false;recover();saveShift();
+  unlock();autoPlan();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();saveShift();
   layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
-  const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift!==s||chunks.length>1)return;chunks.forEach(k=>db.delChunk(k.id));db.set('shift',null);leave()});
+  const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift!==s||chunks.length>1)return;chunks.forEach(k=>db.delChunk(k.id));db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave()});
 }
-function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=null;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
+function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=zg=null;zlog=[];zs=0;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
 function goLive(){startGPS();keepAwake();const w=setInterval(()=>{if(!shift||shift.demo)clearInterval(w);else if(veh){clearInterval(w);setFollow(true)}},300)}
 async function finish(){
   aim=null;setGroom(false);closeChunk();(shift.f??={}).name||=me();const s=summary();if(shift.demo){endDemo();openReport(s);return}
-  saveFleet();hist.unshift(s);tasks=tasks.filter(t=>!t.done);db.set('tasks',tasks);await Promise.all([db.set('hist',hist),db.set('shift',null)]);
+  saveFleet();hist.unshift(s);tasks=tasks.filter(t=>!t.done);db.set('tasks',tasks);if(zg)endZ();await Promise.all([db.set('hist',hist),db.set('shift',null),saveZ()]);
   pins=pins.filter(p=>p.k!=='winch');db.set('pins',pins);
   leave();openReport(s);
 }
@@ -1727,7 +1742,7 @@ async function openReport(s,old){ // old:「記録」から開いたとき。削
     if(a==='out'&&await giveFile(file))markOut(groups(R));
     if(a==='copy'){try{await navigator.clipboard.writeText(t);toast('日報をコピーしました')}catch(e){const r=document.createRange();r.selectNodeContents($('rtext'));getSelection().removeAllRanges();getSelection().addRange(r);toast('文章を選択しました。コピーしてください')}}
     if(a==='share')navigator.share({text:t}).catch(()=>{});
-    if(a==='del'){if(!sure){sure=true;b.textContent=s.man?'もう一度押すと消えます':'もう一度押すと、走行データも消えます';return}if(!shift?.demo)for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
+    if(a==='del'){if(!sure){sure=true;b.textContent=s.man?'もう一度押すと消えます':'もう一度押すと、走行データも消えます';return}if(!shift?.demo){for(const k of(await db.chunks(s.id))||[])db.delChunk(k.id);if(!s.man)db.set('alt-'+s.id,null)}hist=hist.filter(h=>h!==s);saveKV('hist',hist);if(ghost?.id===s.id)ghost=null;past=null;layout();if(shift&&veh)setFollow(true);else whole();tab='log';menu()}
   };
   await new Promise(r=>setTimeout(r,40)); // 先に画面を出してから描く
   const B=[];for(const d of pagesOf(R)){B.push(await NP.render(d,true));if(my!==pno||!$('paper'))return}
@@ -1861,6 +1876,7 @@ function setTab(keep){
   sheet('設定',`${lightFields()}<h3>圧雪と警告</h3><div class="fld"><span>圧雪の幅<small>${mach.name?esc(mach.name)+'の':''}ティラーの幅に合わせます</small></span>${stepper('w',gwid().toFixed(1),'m')}</div>
   <div class="fld"><span>コース幅の標準<small>コースごとに変えることもできます</small></span>${stepper('scw',set.cw,'m')}</div>
   <div class="fld"><span>危険箇所を知らせる距離</span>${stepper('warn',set.warn,'m')}</div>
+  <div class="fld"><span>iPhoneの高さ<small>雪面から、付けてある所までの高さです。高度の記録から引きます</small></span>${stepper('mh',set.mh.toFixed(1),'m')}</div>
   <div class="fld"><span>警告音</span>${sw('sound',set.sound,'警告音')}</div>
   <div class="fld"><span>アイドルのあと、自動で圧雪を開始<small>始業のアイドルの時間が終わると、そのまま圧雪中にします</small></span>${sw('auto',set.auto,'アイドルのあと、自動で圧雪を開始')}</div>
   <h3>日報</h3><label for="sme">氏名</label><input type="text" id="sme" maxlength="40" autocomplete="off" value="${esc(me())}"><div class="fld"><span>スタンド<small>${stands().length?esc(stands().map(q=>q.n).join('、')):'登録すると、給油のときに選べます'}</small></span><button data-a="st">${stands().length?'直す':'登録'}</button></div>
@@ -1878,11 +1894,12 @@ function setTab(keep){
     if(a==='exp'){const t=JSON.stringify(regist());try{await navigator.clipboard.writeText(t);toast('登録内容をコピーしました')}catch(e){sheet('登録内容',`<p>下の文章をすべて選んでコピーしてください。</p><textarea id="xp" readonly style="min-height:220px">${esc(t)}</textarea>`,{});$('xp').select()}return}
     if(a==='w')setWid(mach,v);
     if(a==='scw'){set.cw=clamp(set.cw+5*v,10,100);layoutCourses()}
-    if(a==='warn')set.warn=clamp(set.warn+10*v,20,300);
+    if(a==='warn')set.warn=clamp(set.warn+10*v,20,300);if(a==='mh')set.mh=clamp(Math.round(set.mh*10+ +v)/10,0,5);
     if(a==='auto')set.auto=!set.auto;
     if(a==='sound'){set.sound=!set.sound;unlock();if(set.sound)setTimeout(()=>beep(),150)}
     saveKV('set',set);menu(true);hud()};
 }
+const b64=a=>{const u=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)},un64=t=>new Int16Array(Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer);
 const regist=()=>({app:'assetsu',v:1,set,cp,tasks,radio,areas,pins,fleet:{home,cur:mach.id,list:fleet}});
 async function packSheet(){ // 日報と走行データも入れて、1つのファイルにする
   const my=++pno;let f=null;
@@ -1890,7 +1907,8 @@ async function packSheet(){ // 日報と走行データも入れて、1つのフ
   act=async()=>{if(!f)return;if(framed)toast('保存は、公開ページで開いたときに使えます');else if(await giveFile(f)){closeSheet();toast('ファイルを保存しました')}};
   const P=[JSON.stringify({...regist(),v:2,hist:hist.map(({_c,...h})=>h)}).slice(0,-1),',"chunks":['];let n=0;
   for(const h of hist){const L=h.man?[]:h._c||(await db.chunks(h.id))||[];if(my!==pno||!$('pinfo'))return;for(const k of L)P.push((n++?',':'')+JSON.stringify({id:k.id,shift:k.shift,run:k.run,w:k.w,g:k.g,p:k.p,t:k.t,s:k.s,e:k.e}))}
-  P.push(']}');f=new File(P,`圧雪マップの記録_${ymd(Date.now())}.json`,{type:'application/json'});
+  P.push('],"alt":{');n=0;for(const h of hist.filter(h=>!h.man).slice(0,40)){const a=await db.get('alt-'+h.id);if(my!==pno||!$('pinfo'))return;if(a?.d?.length)P.push(`${n++?',':''}"${h.id}":${JSON.stringify({h:a.h,d:b64(a.d)})}`)} // 高度は、新しい40日分
+  P.push('}}');f=new File(P,`圧雪マップの記録_${ymd(Date.now())}.json`,{type:'application/json'});
   $('pinfo').textContent=`日報 ${hist.length}件と、登録内容が入ります（${bytes(f.size)}）。${shift?'今の作業は、終えたあとに入ります。':''}`;$('sbody').querySelector('[data-a=ok]').disabled=false;
 }
 function unpackSheet(){
@@ -1901,6 +1919,7 @@ function unpackSheet(){
     $('minfo').textContent=`日報 ${x.hist.length}件${n?`（うち ${n}件はこのiPhoneにもあり、そのまま残します）`:''}、無線番号 ${x.reg.radio.length}件、車両 ${x.reg.fleet.list.length}台が入っています。`;B.disabled=false};
   act=async()=>{if(!d)return;const q=d;d=null;B.disabled=true;B.textContent='読み込んでいます';const have=new Set(hist.map(h=>h.id)),H=q.hist.filter(h=>!have.has(h.id)),ids=new Set(H.map(h=>h.id)),K=q.chunks.filter(k=>ids.has(k.shift));
     if(!shift?.demo)for(let i=0;i<K.length;i+=200)await db.putChunks(K.slice(i,i+200));
+    if(!shift?.demo)for(const[k,a]of Object.entries(q.alt))if(ids.has(k))await db.set('alt-'+k,a);
     hist=[...hist,...H].sort((a,b)=>b.start-a.start);saveKV('hist',hist);useReg(q.reg);navigator.storage?.persist?.().catch(()=>{});tab='log';menu();toast(`日報 ${H.length}件と登録内容を読み込みました`)};
 }
 function readAll(t){ // 日報と走行データの入ったファイル。登録内容と同じく、決まった形のものだけを受け取る
@@ -1913,13 +1932,14 @@ function readAll(t){ // 日報と走行データの入ったファイル。登�
     stands:A(o.stands).map(q=>({n:S(q.n,12),p:S(q.p,16),ad:!!q.ad})).filter(q=>q.n),cov:Object.fromEntries(Object.entries(o.cov||{}).filter(([k,v])=>k!=='__proto__'&&N(v))),duty:T(o.duty),
     tasks:A(o.tasks).map(t=>({type:t.type==='req'?'req':'course',title:S(t.title),from:S(t.from,30),urgent:!!t.urgent,done:z(t.done),pct:z(t.pct)})),pins:A(o.pins).filter(p=>own(KINDS,p.k)&&N(p.x)&&N(p.y)).map(p=>({k:p.k,note:S(p.note,40),t:n(p.t),x:p.x,y:p.y}))})).filter(h=>!h.man||h.cars?.length);
   const K=A(d.chunks).filter(k=>typeof k.id==='string'&&typeof k.shift==='string'&&N(k.t)&&N(k.w)&&Array.isArray(k.p)&&k.p.length>3&&k.p.length%2===0&&k.p.every(N)).map(k=>({id:S(k.id,40),shift:S(k.shift,30),run:n(k.run),w:clamp(k.w,1,12),g:k.g===0?0:1,p:k.p,t:k.t,...(Array.isArray(k.s)&&k.s.length===k.p.length/2&&k.s.every(N)?{s:k.s}:{}),...(k.e?{e:1}:{})}));
-  return{reg,hist:H,chunks:K};
+  const Z={};for(const[k,o]of Object.entries(d.alt&&typeof d.alt==='object'?d.alt:{}))if(/^s\d+$/.test(k)&&typeof o?.d==='string')try{const a=un64(o.d);if(a.length&&a.length%ZN===0)Z[k]={v:1,h:clamp(n(o.h,2),0,5),d:a}}catch(e){}
+  return{reg,hist:H,chunks:K,alt:Z};
 }
 function useReg(d){({set,cp,tasks,radio,areas,pins}=d);photoHud();if(set.photo)getPhoto();if(shift&&!d.fleet.list.some(m=>m.id===mach.id))d.fleet.list.push(mach);setFleet(d.fleet);for(const[k,v]of Object.entries(d))saveKV(k,v);applyMode();buildC();machHud();hud()}
 function readBackup(t){ // 決まった形のものだけを受け取る
   let d;try{d=JSON.parse(t)}catch(e){return null}if(!d||d.app!=='assetsu')return null;
   const N=v=>typeof v==='number'&&isFinite(v),S=(v,n)=>String(v??'').slice(0,n),A=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],O=v=>v&&typeof v==='object'?Object.entries(v).filter(([k,o])=>k!=='__proto__'&&o&&typeof o==='object'):[],time=v=>N(v)?v:Date.now();
-  const lim={w:[2,8],cw:[10,100],warn:[20,300]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);for(const k of['sound','auto','photo'])if(typeof d.set?.[k]==='boolean')st[k]=d.set[k];if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);
+  const lim={w:[2,8],cw:[10,100],warn:[20,300],mh:[0,5]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);for(const k of['sound','auto','photo'])if(typeof d.set?.[k]==='boolean')st[k]=d.set[k];if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);
   if(Array.isArray(d.set?.stands))st.stands=A(d.set.stands).map(o=>({n:S(o.n,12).trim(),p:S(o.p,16),ad:!!o.ad})).filter((o,i,L)=>o.n&&L.findIndex(x=>x.n===o.n)===i).slice(0,12);if(typeof d.set?.me==='string')st.me=S(d.set.me,40);
   if(d.set?.words)st.words=Object.fromEntries(Object.entries(d.set.words).filter(([k,v])=>k!=='__proto__'&&Array.isArray(v)).slice(0,200).map(([k,v])=>[S(k,30),v.filter(x=>typeof x==='string').slice(0,40).map(x=>S(x,60))]));if(typeof d.set?.row?.n==='string'&&N(d.set.row.k))st.row={n:S(d.set.row.n,20),k:d.set.row.k};
   const one=(q,i)=>{const m={...MACH,id:S(q.id,20)||'v'+(i+1),log:[]};for(const k of['h','g','o'])m[k]=N(q[k])&&q[k]>=0?q[k]:null;m.at=time(q.at);m.name=S(q.name,20);m.no=S(q.no,16);m.rd=N(q.rd)?q.rd:null;m.mo=grOf(q.mo)?q.mo:'';m.mn=S(q.mn,20);m.yr=N(q.yr)?q.yr:null;m.ww=!!q.ww;m.w=N(q.w)?clamp(q.w,2,8):null;m.memo=S(q.memo,500);m.fk=q.fk===''||NP.KIND.includes(q.fk)?q.fk:null;m.fp=typeof q.fp==='string'?S(q.fp,8):null;m.wh=N(q.wh)&&q.wh>=0?q.wh:null;for(const[k,a,b]of[['ge',20,500],['o1',50,1000],['o2',50,1000],['idle',5,60]])if(N(q[k]))m[k]=clamp(q[k],a,b);m.o2=Math.max(m.o1,m.o2);
@@ -2174,12 +2194,12 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
   if(s)set={...set,...s};applyMode();if(c)cp=c;if(p)pins=p;if(h)hist=h;if(tk)tasks=tk;if(ra)radio=ra;if(ar)areas=ar;if(fl)setFleet({...fl,list:fl.list.map(m=>({...MACH,...m}))});else if(ma)setFleet({home:'v1',cur:'v1',list:[{...MACH,...ma}]});
   buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
-  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
+  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
   else{layout();whole();autoPlan()}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller;sw?.register('sw.js').catch(()=>{});
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={readAll,crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,elev,get zlog(){return zlog},crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }
