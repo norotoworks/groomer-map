@@ -915,7 +915,7 @@ function menu(keep){
   $('tabs').innerHTML=T.map(([k,n])=>`<button role="tab" data-t="${k}" aria-selected="${k===tab}">${n}</button>`).join('');$('tabs').style.gridTemplateColumns=`repeat(${T.length},1fr)`;
   ({task:taskTab,course:courseTab,radio:radioTab,mach:machTab,log:logTab,set:setTab})[tab](keep);
 }
-const go=t=>()=>{rq='';rg=null;tab=t;openC=null;menu()};
+const go=t=>()=>{rq='';rg=rp=null;tab=t;openC=null;menu()};
 $('bmenu').onclick=go('task');$('ntask').onclick=go('task');$('stask').onclick=go('task');$('sradio').onclick=go('radio');$('scourse').onclick=go('course');$('slog').onclick=go('log');$('smenu').onclick=go('set');
 const stepper=(a,v,u)=>`<div class="step"><button data-a="${a}" data-v="-1" aria-label="減らす">−</button><output>${v} ${u}</output><button data-a="${a}" data-v="1" aria-label="増やす">＋</button></div>`;
 function courseTab(keep){
@@ -1041,8 +1041,8 @@ function readWords(){ // 読むときの候補にする言葉
   for(const k of Object.keys(set.words||{}))S.add(k);return[...S];
 }
 const startOf=p=>onDay(p.day,p.at?p.at.padStart(5,'0'):''),open1=p=>startOf(p)-(p.at?4*36e5:0),close1=p=>startOf(p)+(p.at?20:24)*36e5; // 出勤の4時間前から、その日の配車表として使う
-const nowPlan=()=>{const t=Date.now();return plans.filter(p=>open1(p)<=t&&t<close1(p)).sort((a,b)=>startOf(b)-startOf(a))[0]},nextPlan=()=>{const t=Date.now(),L=plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b));return L.find(p=>!p.used)||L.at(-1)};
-const planWhen=p=>`${p.day===ymd(Date.now())?'今日':md(onDay(p.day,'12:00'))}${p.at?`　${p.at} 出勤`:''}`,mine=p=>p.rows[p.me];
+const planAt=t=>plans.filter(p=>open1(p)<=t&&t<close1(p)).sort((a,b)=>startOf(b)-startOf(a))[0],nowPlan=()=>planAt(Date.now()),nextPlan=()=>{const t=Date.now(),L=plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b));return L.find(p=>!p.used)||L.at(-1)};
+const dayName=p=>p.day===ymd(Date.now())?'今日':md(onDay(p.day,'12:00')),planWhen=p=>`${dayName(p)}${p.at?`　${p.at} 出勤`:''}`,mine=p=>p.rows[p.me];
 const planText=p=>{const r=mine(p);return p.me===-1?'自分の行はありません':r.k?'休み':[p.v&&carNo(p.v),p.c?.length?p.c.map(k=>{const c=C.find(c=>c.key===k);return c?cname(c):k}).join('、'):r.t].filter(Boolean).join('　')||'車両とコースの記入なし'};
 function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();if(p)b.innerHTML=`<span>${planWhen(p)}</span><b>${esc(planText(p))}</b>`}
 function usePlan(p){ // 車両と担当コースを入れる。作業中は、担当コースだけ。返すのは、知らせる文章と取り消し
@@ -1106,24 +1106,37 @@ async function scanSheet(){
 async function openPlan(p){ // 入れてある配車表を開く
   const b=await db.get('pic-'+p.id),pic=b?await openPic(new Blob([b],{type:'image/jpeg'}),1800).catch(()=>null):null;planSheet({...p,pic,rows:p.rows.map(r=>({...r}))});
 }
-const crewRow=(r,i,tag)=>{const s=kin(r.n),R=radio.filter(o=>kin(sur(o.name))===s),no=R.length===1&&R[0].no;return`<b>${esc(r.k?'休':r.v||'–')}</b><span>${esc(r.n)}${tag?'<em class="tag">自分</em>':''}<small>${[no&&`無線 ${esc(no)}`,r.q?.length&&`<i class="lv2">${r.q.join('と')}を確かめる</i>`].filter(Boolean).join('　')}</small></span><strong>${esc(r.t)}</strong>`};
+function crewOf(p){ // 配車表の行の番号から、その人の無線番号の登録を引く表。パトロールと会社は別の人なので除く。同じ名字の人は、表で近くに並ぶ班の人とみなす
+  const N=p.rows.map(o=>kin(o.n)),E=radio.filter(r=>![2,3].includes(teamAt(r.g))).sort((a,b)=>byTeam(a.g||'',b.g||'')||String(a.no).localeCompare(String(b.no),'ja',{numeric:true})),M=new Map(),L=[];
+  const is=(n,r)=>{const s=kin(sur(r.name)),a=kin(r.name);return n===s||n.length>1&&a.startsWith(n)&&(n.length>s.length||s===a)},K=N.map(n=>n?E.filter(r=>is(n,r)):[]); // 「山田太」のように書いてあれば、下の名前でも見分ける
+  K.forEach((c,i)=>{if(!c.length)return;const g={R:[i],E:new Set(c)};for(const q of L.filter(q=>c.some(e=>q.E.has(e)))){g.R.push(...q.R);q.E.forEach(e=>g.E.add(e));L.splice(L.indexOf(q),1)}g.R.sort((a,b)=>a-b);L.push(g)});
+  for(const g of L)if(g.R.length===1&&g.E.size===1)M.set(g.R[0],[...g.E][0]);
+  const sure=[...M],far=(i,e)=>Math.min(N.length,...sure.filter(([,r])=>(r.g||'')===(e.g||'')).map(([k])=>Math.abs(k-i)))+(carsOf(e).length?0:.5);
+  for(const g of L){
+    const C=E.filter(e=>g.E.has(e)),R=g.R;if(M.has(R[0])||R.length>5||C.length>5)continue;let best=1/0,win=[],n=0;
+    (function go(x,used,s,m){if(s>best)return;if(x===R.length){n=s<best?1:n+1;if(s<best){best=s;win=m}return}for(const e of C)if(!used.includes(e)&&K[R[x]].includes(e))go(x+1,[...used,e],s+far(R[x],e),[...m,[R[x],e]]);go(x+1,used,s+1e3,m)})(0,[],0,[]);
+    if(n===1||R.length===C.length)win.forEach(([i,e])=>M.set(i,e)); // 人数が合わず、班でも決まらないときは、間違えるより出さない
+  }
+  return M;
+}
+const crewRow=(r,i,tag,no)=>{return`<b>${esc(r.k?'休':r.v||'–')}</b><span>${esc(r.n)}${tag?'<em class="tag">自分</em>':''}<small>${[no&&`無線 ${esc(no)}`,r.q?.length&&`<i class="lv2">${r.q.join('と')}を確かめる</i>`].filter(Boolean).join('　')}</small></span><strong>${esc(r.t)}</strong>`};
 function planSheet(p,keep){ // 確かめて、直して、入れる
-  const r=mine(p),fresh=!plans.some(q=>q.id===p.id),n=p.v?carNo(p.v):'',known=n&&fleet.some(m=>m.name===n),miss=r&&!r.k&&!p.c;
+  const r=mine(p),W=crewOf(p),fresh=!plans.some(q=>q.id===p.id),n=p.v?carNo(p.v):'',known=n&&fleet.some(m=>m.name===n),miss=r&&!r.k&&!p.c;
   sheet('配車表を確かめる',`<div class="mhead"><label>日付<input type="date" id="wday" value="${p.day}"></label><label>出勤<input type="time" id="wat" value="${p.at?p.at.padStart(5,'0'):''}"></label></div>${p.vague?'<p><b class="lv2">写真の日付がはっきり読めませんでした。日付を確かめてください。</b></p>':''}
   <label for="wme">自分の行</label><select id="wme"><option value="">選んでください</option>${p.rows.map((o,i)=>`<option value="${i}"${i===p.me?' selected':''}>${esc(o.n)}${p.rows.some((x,j)=>j!==i&&x.n===o.n)?`（上から${p.rows.slice(0,i+1).filter(x=>x.n===o.n).length}人目）`:''}　${esc([o.k?'休み':'',o.v&&carNo(o.v),o.t].filter(Boolean).join(' '))}</option>`).join('')}<option value="-1"${p.me===-1?' selected':''}>自分の行はない</option></select>
   ${r?`${strip(p,p.me)}${r.q?.length?`<p><b class="lv2">${r.q.join('と')}の字がはっきり読めませんでした。写真と見比べてください。</b></p>`:''}${r.k?'<p>この日は休みになっています。</p>':`<div class="mycar"><label for="wca">車両の番号</label><span>担当コース</span><input type="text" inputmode="numeric" autocomplete="off" id="wca" maxlength="12" value="${esc(p.v)}" placeholder="なし"><button${miss?' class="ask"':''} data-a="crs">${miss?`「${esc(r.t)}」のコースを選ぶ`:p.c?.length?esc(p.c.map(k=>cname(C.find(c=>c.key===k)||{key:k})).join('、')):'選ばない'}<small>${miss?'一度選ぶと、次からはひとりでに入ります':r.t?`写真の字　${esc(r.t)}`:'押すと選べます'}</small></button></div>${n&&!known?`<p>${esc(n)}は車両の一覧にないので、入れるときに追加します。</p>`:''}`}`:''}<p id="minfo"></p>
-  <h3>みんなの配車</h3><p>違う所は、その人を押すと直せます。</p><ul class="list">${p.rows.map((o,i)=>`<li><button class="row crew" data-a="row" data-v="${i}">${crewRow(o,i,i===p.me)}</button></li>`).join('')}</ul>
+  <h3>みんなの配車</h3><p>違う所は、その人を押すと直せます。</p><ul class="list">${p.rows.map((o,i)=>`<li><button class="row crew" data-a="row" data-v="${i}">${crewRow(o,i,i===p.me,W.get(i)?.no)}</button></li>`).join('')}</ul>
   <div class="two">${p.pic?'<button data-a="pic">写真を見る</button>':''}${fresh?'<button data-a="again">写真を選び直す</button>':'<button class="danger" data-a="del">この配車表を消す</button>'}</div><div class="stick"><button class="pri wide" data-a="ok">この内容で入れる</button></div>`,{keep});
-  const again=()=>planSheet(p,true);let sure=false;
+  const again=()=>planSheet(p,true),setCar=s=>{p.v=s.normalize('NFKC').trim().replace(/号車$/,'');const r=mine(p);if(r&&r.v!==p.v){r.v=p.v;r.q=r.q?.filter(x=>x!=='車両')}};let sure=false; // 自分の車両を直したら、みんなの配車と無線表にも出す
   $('wday').onchange=e=>{if(e.target.value){p.day=e.target.value;p.vague=false;again()}};$('wat').onchange=e=>{p.at=e.target.value.replace(/^0/,'')};
   $('wme').onchange=e=>{const v=e.target.value;p.me=v===''?null:+v;if(p.me>=0&&v!==''){const s=kin(mine(p).n);set.row={n:s,k:p.rows.slice(0,p.me).filter(o=>kin(o.n)===s).length};saveKV('set',set)}fillMine(p);again()};
-  if($('wca'))$('wca').onchange=e=>{p.v=e.target.value.normalize('NFKC').trim().replace(/号車$/,'');again()};
+  if($('wca'))$('wca').onchange=e=>{setCar(e.target.value);again()};
   act=(a,v,b)=>{
     if(a==='row')planRow(p,+v);if(a==='again')scanSheet();
     if(a==='pic'){const u=p.pic.toDataURL('image/jpeg',.85);sheet('配車表の写真',`<p>押すと大きくなります。</p><div class="paper" data-a="zoom"><img src="${u}" alt="配車表の写真"></div><button class="wide" data-a="back">戻る</button>`,{});act=(a,_,b,e)=>{if(a==='back')planSheet(p);if(a==='zoom')zoomAt(b,e)}}
     if(a==='crs')crsSheet(r.t&&!NONE.test(flat(r.t))?`「${r.t}」のコース`:'担当コース',p.c||[],K=>{p.c=K;const w=flat(r.t);if(w&&!NONE.test(w)&&String(lookWord(w))!==String(K)){(set.words??={})[w]=K;saveKV('set',set)}planSheet(p)});
     if(a==='del'){if(!sure){sure=true;b.textContent='もう一度押すと消えます';return}plans=plans.filter(q=>q.id!==p.id);savePlans();db.set('pic-'+p.id,null);closeSheet();layout();toast('配車表を消しました')}
-    if(a==='ok'){if($('wca'))p.v=$('wca').value.normalize('NFKC').trim().replace(/号車$/,'');if(p.me==null){sayTo('自分の行を選んでください。');$('wme').scrollIntoView({block:'center'});return}const t=Date.now();if(close1(p)<=t){sayTo('過ぎた日付です。日付と出勤の時刻を確かめてください。');$('wday').scrollIntoView({block:'center'});return}
+    if(a==='ok'){if($('wca'))setCar($('wca').value);if(p.me==null){sayTo('自分の行を選んでください。');$('wme').scrollIntoView({block:'center'});return}const t=Date.now();if(close1(p)<=t){sayTo('過ぎた日付です。日付と出勤の時刻を確かめてください。');$('wday').scrollIntoView({block:'center'});return}
       const{pic,vague,...o}=p;delete o.used;for(const q of plans)if(q.id!==p.id&&q.day===p.day&&q.at===p.at)db.set('pic-'+q.id,null);plans=[o,...plans.filter(q=>q.id!==p.id&&!(q.day===p.day&&q.at===p.at))].sort((a,b)=>startOf(b)-startOf(a));for(const q of plans.splice(14))db.set('pic-'+q.id,null);savePlans();
       if(fresh&&pic)pic.toBlob(async b=>{if(b)db.set('pic-'+o.id,await b.arrayBuffer())},'image/jpeg',.75);closeSheet();
       if(open1(o)<=t){const[m,u]=usePlan(o);toast(m+(shift&&o.v&&carNo(o.v)!==mach.name?`。車両は${cn(mach)}のままです`:''),u)}else{layout();toast(`${md(startOf(o))}の配車表を入れました${o.v||o.c?.length?'。その日になると、車両と担当コースが変わります':''}`)}}
@@ -1139,38 +1152,43 @@ function crsSheet(title,K,ok){ // コースを選んで返す
   draw();act=(a,v)=>{if(a==='ok'){ok(C.filter(c=>on.has(c.key)).map(c=>c.key));return}const k=C[v].key;on.has(k)?on.delete(k):on.add(k);draw(true)};
 }
 function crewView(p){ // 作業中に見るだけの表
-  sheet(`${p.day===ymd(Date.now())?'今日':md(startOf(p))}の配車`,`${p.at?`<p>${p.at} 出勤</p>`:''}<ul class="list">${p.rows.map((o,i)=>`<li class="row crew">${crewRow(o,i,i===p.me)}</li>`).join('')}</ul>`,{});act=()=>{};
+  const W=crewOf(p);sheet(`${dayName(p)}の配車`,`${p.at?`<p>${p.at} 出勤</p>`:''}<ul class="list">${p.rows.map((o,i)=>`<li class="row crew">${crewRow(o,i,i===p.me,W.get(i)?.no)}</li>`).join('')}</ul>`,{});act=()=>{};
 }
 $('sread').onclick=()=>scanSheet();$('splan').onclick=()=>{const p=nextPlan();if(p)openPlan(p)};
 
 /* ---------- 無線番号 ---------- */
-let rq='',rg=null; // 探している文字／絞り込んでいる班
+let rq='',rg=null,rp=null; // 探している文字／絞り込んでいる班／選んだ配車表
 const norm=s=>String(s).normalize('NFKC').toLowerCase();
 const team=s=>{const t=String(s||'').normalize('NFKC').replace(/^[【\[(〔]|[】\])〕:：]$/g,'').trim().slice(0,20);return/^[0-9a-z]{1,2}$/i.test(t)?t+'班':t}; // 「1」や「A」だけなら「班」をつける
 const teamAt=g=>!g?9:/隊長/.test(g)?-1:/パトロール/.test(g)?2:/会社|本社|事務所/.test(g)?3:/班$/.test(g)?0:1; // 隊長、班、そのほか、パトロール、会社の順に並べる
+function radioPlan(){ // 無線表に車両と場所を出す配車表 p と、選べる表 L。作業中は、始動したときの表を使い、前の日に読んだ次の表を今日の配車と取り違えないようにする
+  const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planAt(shift.start):nowPlan()||L[0]:null)};
+}
+const planChips=({L,p})=>L.length>1?`<div class="chips">${L.map(q=>`<button data-a="plan" data-v="${q.id}" aria-pressed="${q===p}">${planWhen(q)}</button>`).join('')}</div>`:'';
 const byTeam=(a,b)=>teamAt(a)-teamAt(b)||a.localeCompare(b,'ja',{numeric:true}),teams=()=>[...new Set(radio.map(r=>r.g||''))].sort(byTeam);
 function radioRows(edit){
-  const q=edit?norm(rq).trim():'',L=radio.map((r,i)=>({...r,i})).filter(r=>(rg==null||(r.g||'')===rg)&&(!q||norm(`${r.no} ${r.name} ${r.g||''} ${r.memo||''} ${carsOf(r).map(m=>m.name).join(' ')}`).includes(q))).sort((a,b)=>norm(a.no).localeCompare(norm(b.no),'ja',{numeric:true}));
-  const D=canRead()&&nowPlan(),now=r=>{const s=kin(sur(r.name)),o=D?D.rows.filter(x=>kin(x.n)===s):[];return o.length===1&&radio.filter(x=>kin(sur(x.name))===s).length===1?`今日 ${o[0].k?'休み':[o[0].v&&carNo(o[0].v),o[0].t].filter(Boolean).join(' ')||'記入なし'}`:''},sub=r=>[r.memo,now(r)||carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'),row=r=>`<b>${esc(r.no)}</b><span>${esc(r.name)}${sub(r)?`<small>${esc(sub(r))}</small>`:''}</span>`;
-  return teams().map(g=>[g,L.filter(r=>(r.g||'')===g)]).filter(e=>e[1].length).map(([g,R])=>`<section><h3>${esc(g||'班の登録なし')}<small>${R.length}件</small></h3><ul>${R.map(r=>edit?`<li><button class="row rad" data-a="edit" data-v="${r.i}">${row(r)}</button></li>`:`<li class="row rad">${row(r)}</li>`).join('')}</ul></section>`).join('')||`<p>「${esc(rq)}」は見つかりません。</p>`;
+  const{p}=radioPlan(),W=new Map(p?[...crewOf(p)].map(([i,r])=>[r,p.rows[i]]):[]),no=s=>norm(s).replace(/の/g,'ノ'),q=edit?no(rq).trim():'';
+  const L=radio.map((r,i)=>({...r,i,o:W.get(r)})).filter(r=>(rg==null||(r.g||'')===rg)&&(!q||no([r.no,r.name,r.g,r.memo,...carsOf(r).map(m=>m.name),...(r.o?[carNo(r.o.v),r.o.t,...(wordCourses(r.o.t)||[])]:[])].join(' ')).includes(q))).sort((a,b)=>norm(a.no).localeCompare(norm(b.no),'ja',{numeric:true}));
+  const sub=r=>[r.memo,!r.o&&carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'),job=o=>o.k?'<i>休み</i>':o.v||o.t?`<i>${o.v?esc(carNo(o.v)):'–'}</i>${esc(o.t)}`:'<i>記入なし</i>',row=r=>`<b>${esc(r.no)}</b><span>${esc(r.name)}${sub(r)?`<small>${esc(sub(r))}</small>`:''}${r.o?`<em>${job(r.o)}</em>`:''}</span>`; // 配車表にいる人は、その日の車両と場所を並べる
+  return teams().map(g=>[g,L.filter(r=>(r.g||'')===g)]).filter(e=>e[1].length).map(([g,R])=>`<section><h3>${esc(g||'班の登録なし')}<small>${R.some(r=>r.o)?`${dayName(p)}の配車`:`${R.length}件`}</small></h3><ul>${R.map(r=>edit?`<li><button class="row rad" data-a="edit" data-v="${r.i}">${row(r)}</button></li>`:`<li class="row rad">${row(r)}</li>`).join('')}</ul></section>`).join('')||`<p>「${esc(rq)}」は見つかりません。</p>`;
 }
 function radioList(edit){ // 班ごとの表。edit:押すと直せる
   const T=teams();if(rg!=null&&!T.includes(rg))rg=null;
-  return`${shift?.demo?'<p class="err">見本です。実際の名前や番号ではありません。</p>':''}${T.length>1?`<div class="chips">${[null,...T].map((g,i)=>`<button data-a="team" data-v="${i}" aria-pressed="${rg===g}">${g==null?'すべて':esc(g||'登録なし')}</button>`).join('')}</div>`:''}${edit?`<input type="text" id="rqq" placeholder="名前や番号で探す" aria-label="名前や番号で探す" value="${esc(rq)}">`:''}<div id="rlist">${radioRows(edit)}</div>`;
+  return`${shift?.demo?'<p class="err">見本です。実際の名前や番号ではありません。</p>':''}${planChips(radioPlan())}${T.length>1?`<div class="chips">${[null,...T].map((g,i)=>`<button data-a="team" data-v="${i}" aria-pressed="${rg===g}">${g==null?'すべて':esc(g||'登録なし')}</button>`).join('')}</div>`:''}${edit?`<input type="text" id="rqq" placeholder="${radioPlan().p?'名前、番号、コースで探す':'名前や番号で探す'}" aria-label="名前や番号で探す" value="${esc(rq)}">`:''}<div id="rlist">${radioRows(edit)}</div>`;
 }
 const pickTeam=v=>{rg=[null,...teams()][v]};
 function radioTab(keep){
   sheet('無線番号',`${radio.length?radioList(true):'<p>番号、名前、班を登録すると、班ごとの表になります。パトロールと会社の番号も入れられます。データはこのiPhoneの中だけに保存されます。</p>'}
   <div class="two"><button data-a="add">1件ずつ追加</button><button data-a="paste">まとめて貼り付け</button></div>`,{tabs:true,keep});
   if($('rqq'))$('rqq').oninput=e=>{rq=e.target.value;$('rlist').innerHTML=radioRows(true)};
-  act=(a,v)=>{if(a==='add')radioForm();if(a==='edit')radioForm(radio[v]);if(a==='paste')pasteSheet();if(a==='team'){pickTeam(v);menu(true)}};
+  act=(a,v)=>{if(a==='add')radioForm();if(a==='edit')radioForm(radio[v]);if(a==='paste')pasteSheet();if(a==='team'){pickTeam(v);menu(true)}if(a==='plan'){rp=v;menu(true)}};
 }
 function radioView(){ // 作業中に見るだけの表。触っても書き換わらない
-  const p=canRead()&&nowPlan();
-  sheet('無線表',(p?'<button class="wide" data-a="crew">今日の配車を見る</button>':'')+(radio.length?`${radioList()}<button class="link wide" data-a="go">番号を追加・直す</button>`:'<p>無線番号がまだ登録されていません。</p><button class="pri wide" data-a="go">登録する</button>'),{short:true});
-  act=(a,v)=>{if(a==='crew')crewView(p);if(a==='team'){pickTeam(v);radioView()}if(a==='go'){tab='radio';rq='';menu()}};
+  const{L,p=L[0]}=radioPlan();
+  sheet('無線表',(p?`<button class="wide" data-a="crew">${dayName(p)}の配車を見る</button>`:'')+(radio.length?`${radioList()}<button class="link wide" data-a="go">番号を追加・直す</button>`:'<p>無線番号がまだ登録されていません。</p><button class="pri wide" data-a="go">登録する</button>'),{short:true});
+  act=(a,v)=>{if(a==='crew')crewView(p);if(a==='team'){pickTeam(v);radioView()}if(a==='plan'){rp=v;radioView()}if(a==='go'){tab='radio';rq='';menu()}};
 }
-$('radiobtn').onclick=$('iradio').onclick=()=>{rg=null;radioView()};
+$('radiobtn').onclick=$('iradio').onclick=()=>{rg=rp=null;radioView()};
 function radioForm(r){
   const T=[...new Set([...teams().filter(g=>g&&teamAt(g)<2),'パトロール','会社'])];
   sheet(r?'無線番号を直す':'無線番号を追加',`<label for="rno">無線番号</label><input type="text" id="rno" maxlength="16" autocomplete="off" value="${esc(r?.no||'')}" placeholder="例：12"><label for="rna">名前</label><input type="text" id="rna" maxlength="40" autocomplete="off" value="${esc(r?.name||'')}">
@@ -2163,5 +2181,5 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={readAll,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }
