@@ -25,7 +25,7 @@ function await0(){
   const open=()=>h?Promise.resolve(h):wait??=new Promise(r=>{try{const q=indexedDB.open('assetsu',1);
     q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore('kv');d.createObjectStore('chunks',{keyPath:'id'}).createIndex('shift','shift')};
     q.onsuccess=()=>{h=q.result;h.onclose=()=>{h=null};r(h)};q.onerror=()=>r(null)}catch(e){r(null)}}).finally(()=>{wait=null});
-  const once=(d,s,m,f)=>new Promise((r,x)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>x(t.error)});
+  const once=(d,s,m,f)=>new Promise((r,x)=>{const t=d.transaction(s,m),q=f(Array.isArray(s)?n=>t.objectStore(n):t.objectStore(s));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>x(t.error)});
   async function tx(s,m,f){ // ほかのアプリを開いている間に接続が切れることがあるので、一度だけつなぎ直す
     for(const last of[false,true]){const d=await open();if(!d)return;try{return await once(d,s,m,f)}catch(e){if(e?.name==='DataCloneError')return;if(last||e?.name==='QuotaExceededError'){if(m==='readwrite')saveFailed();return}if(h===d)h=null}}
   }
@@ -33,12 +33,13 @@ function await0(){
   return{get:k=>tx('kv','readonly',s=>s.get(k)),set:(k,v)=>tx('kv','readwrite',s=>s.put(v,k)),
     putChunk:c=>tx('chunks','readwrite',s=>s.put(plain(c))),putChunks:L=>tx('chunks','readwrite',s=>{for(const c of L)s.put(plain(c))}),
     delChunk:id=>tx('chunks','readwrite',s=>s.delete(id)),
+    swap:(A,D,k,v)=>tx(['chunks','kv'],'readwrite',o=>{const c=o('chunks');for(const x of A)c.put(plain(x));for(const x of D)c.delete(x.id);if(k)o('kv').put(v,k)}), // A を入れて D を消す。k,v:一緒に保存する記録
     chunks:sh=>tx('chunks','readonly',s=>s.index('shift').getAll(sh))};
 }
 let warned=false;function saveFailed(){if(!warned){warned=true;toast('記録を保存できませんでした。空き容量を確認してください')}}
 
 /* ---------- 状態 ---------- */
-let set={w:5,cw:30,warn:50,sound:true,mode:'auto',lum:5,photo:false,stands:[],me:''}; // mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名
+let set={w:5,cw:30,warn:50,sound:true,auto:true,mode:'auto',lum:5,photo:false,stands:[],me:''}; // auto:始業のアイドルが終わったら圧雪を始める　mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名
 let cp={};        // コースごとの設定 {元の名前:{name,w,skip}}
 let pins=[];      // 危険箇所
 let hist=[];      // 終えた作業の要約
@@ -185,8 +186,10 @@ $('gyes').onclick=()=>{const q=gapQ;gapQ=null;const u=tie(q.a,q.b,q.p);hud();toa
 $('gno').onclick=()=>{gapQ=null;dirty=true;hud()};
 const ends1=()=>chunks.filter(k=>k.g!==0).reduce((a,b)=>!a||endOf(b)>endOf(a)?b:a,null);
 function goOn(){ // アプリが読み込み直されたとき、圧雪中だったなら止めずに続ける
-  const k=ends1(),q=k&&{x:k.p.at(-2),y:k.p.at(-1),t:endOf(k),v:k.s?.at(-1)>9?lenOf(k.p)/k.s.at(-1):2.5,run:k.run},h=shift.tail,t=h&&!(q?.t>h.t)?h:q;delete shift.tail; // 隠れたときに残した位置と、最後の線の終わりの、新しい方から続ける
-  if(!shift.groom||!running()||shift.idle||!t||Date.now()-t.t>18e5)return shift.groom=false;
+  const on=shift.groom,k=ends1(),q=k&&{x:k.p.at(-2),y:k.p.at(-1),t:endOf(k),v:k.s?.at(-1)>9?lenOf(k.p)/k.s.at(-1):2.5,run:k.run},h=shift.tail,t=h&&!(q?.t>h.t)?h:q;delete shift.tail; // 隠れたときに残した位置と、最後の線の終わりの、新しい方から続ける
+  const at=on>1&&on>(t?.t||0)?on:0; // at:圧雪を始めてから、まだ一度も測っていないときの、始めた時刻
+  if(!on||!running()||shift.idle||!(at||t)||Date.now()-(at||t.t)>(set.auto?108e5:18e5))return shift.groom=false; // 自動で始める設定なら3時間、そうでなければ30分までは続ける
+  if(at){run=at;runDist=0;return groom=true}
   tail=t;run=t.run;runDist=chunks.reduce((m,q)=>q.g!==0&&q.run===run?m+lenOf(q.p):m,0);return groom=true;
 }
 
@@ -203,7 +206,8 @@ function feed(f){ // f:{x,y,acc,v,h,t}
     if(f.acc>ACC_MAX||gap>12||jump>60)closeChunk();
     if(parked()&&f.v<1){closeChunk();tail=null} // 止まっている間の測位のゆれは、走行として数えない
     else if(f.acc<=ACC_MAX){
-      if(groom&&!cur&&tail)bridge(tail,f);paint(f.x,f.y,groom);
+      if(groom&&!cur&&tail)bridge(tail,f);
+      if(!(cur&&f.v<1&&Math.hypot(f.x-cur.p.at(-2),f.y-cur.p.at(-1))<8))paint(f.x,f.y,groom); // 止まっているときの測位のゆれは、線にしない
       const v=tail?.v??2.5;tail=groom?{x:f.x,y:f.y,t:f.t,v:f.v>.6?v+(f.v-v)*.1:v,run}:null}
   }
   lastPt=f;here=courseAt(f.x,f.y);checkPins();hud();dirty=true;
@@ -497,8 +501,16 @@ function hud(){
 setInterval(()=>{if(shift&&!shift.demo){hud();dirty=true}},3000);
 setInterval(applyMode,60000);document.addEventListener('visibilitychange',applyMode);$('light').onclick=lightSheet;
 $('notice').onclick=e=>{const a=e.target.dataset.a;if(a==='enddemo')endDemo();if(a==='due'){const k=e.target.dataset.v;(shift.ack??={})[k]=mstat(k).lv;saveShift();hud()}if(a==='regps'){geoErr='';startGPS();hud()}};
-function setGroom(v){if(v===groom)return;closeChunk();groom=v;run=Date.now();tail=null;if(v){runDist=0;lastPt=null;if(gps&&(shift.demo||Date.now()-gps.t<4000)&&gps.acc<=ACC_MAX)paint(gps.x,gps.y)}else if(gps&&gps.acc<=ACC_MAX)paint(gps.x,gps.y,false);if(shift){shift.groom=v;saveShift()}hud();dirty=true}
+function setGroom(v){if(v===groom)return;if(groom&&cur&&gps?.acc<=ACC_MAX)paint(gps.x,gps.y);closeChunk();groom=v;run=Date.now();tail=null;if(v){runDist=0;lastPt=null;if(gps&&(shift.demo||Date.now()-gps.t<4000)&&gps.acc<=ACC_MAX)paint(gps.x,gps.y)}else if(gps&&gps.acc<=ACC_MAX)paint(gps.x,gps.y,false);if(shift){shift.groom=v&&run;saveShift()} // 始めた時刻を残す
+  hud();dirty=true}
 $('main').onclick=()=>{unlock();if(!shift)return;setGroom(!groom)};
+function startGroom(m){if(groom)return;setGroom(true);const r=run;toast(m,()=>{if(groom&&run===r){setGroom(false);ungroom(r)}})}
+function ungroom(r){ // r の回に圧雪した線を、走っただけの線に戻す。推定でつないだ線は消す。返すのは取り消し
+  const sh=shift,L=chunks.filter(k=>k.run===r&&k.g!==0),E=L.filter(k=>k.e),M=L.filter(k=>!k.e);
+  const put=(g,A,D)=>{for(const k of M)k.g=g;chunks=swapped(chunks,A,D);if(!sh.demo)db.swap([...M,...A],D);recover();stale=dirty=true;hud()};
+  put(0,[],E);return()=>{if(shift===sh)put(1,E,[])};
+}
+const swapped=(L,A,D)=>{const x=new Set(D);return[...L.filter(k=>!x.has(k)),...A].sort((a,b)=>a.t-b.t)};
 $('aok').onclick=()=>{if(near){muted=near.id;checkPins()}};
 let tt=0,undo=null;
 function toast(m,u){$('ttext').textContent=m;undo=u||null;$('tundo').hidden=!u;$('toast').classList.toggle('low',!$('sheet').hidden);$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,u?7000:3000)}
@@ -555,10 +567,11 @@ $('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.i
     :Object.keys(MK).map(k=>{const s=mstat(k);return row(MK[k],s?s.t:mach[k]==null?'前回が未登録':'–',s?.lv)}).join('');
   const H=$('start').offsetHeight;if(H&&H!==sh){sh=H;resize()}
 }
-function endIdle(){const i=shift.idle;if(!i)return;shift.idles.push({k:i.k,t:i.t,to:Math.round(inow()),v:eng().v});shift.idle=null}
+function endIdle(to=inow()){const i=shift.idle;if(!i)return;shift.idles.push({k:i.k,t:i.t,to:Math.round(to),v:eng().v});shift.idle=null}
 function engineOn(){const t=Date.now();delete shift.we;shift.eng.push({on:t,v:mach.id});useOf(mach.id).m1=null;shift.idle={k:'start',t,d:mach.idle};saveShift();layout()}
 function engineOff(){setGroom(false);const t=Math.round(inow());endIdle();if(running())eng().off=t;saveShift();layout()}
 function goEnd(){ // 作業を終えて、終業のアイドルへ
+  if(groom)shift.was=true;else delete shift.was; // 作業に戻るときは、圧雪も元に戻す
   aim=null;setGroom(false);if(shift.idle)endIdle();shift.we??=running()?Date.now():eng().off;
   if(running())shift.idle={k:'end',t:Date.now(),d:mach.idle};saveShift();closeSheet();layout();if(!running())closeForm();
 }
@@ -567,15 +580,18 @@ function offSheet(){ // 走行中の画面からのシャットダウン
   act=a=>{const was=groom,e=eng(),we=shift.we;
     if(a==='idle')goEnd();else{closeSheet();engineOff()}
     const s=shift,i=s.idle;toast(a==='idle'?'終業のアイドルを始めました':`${hm(e.off)} 停止を記録しました`,()=>{ // 押し間違いは、止める前の状態に戻す
-      if(shift!==s||eng()!==e||s.idle!==i)return;s.idle=null;delete e.off;if(we)s.we=we;else delete s.we;closeSheet();saveShift();layout();if(veh)setFollow(true);if(was)setGroom(true)})};
+      if(shift!==s||eng()!==e||s.idle!==i)return;s.idle=null;delete e.off;delete s.was;if(we)s.we=we;else delete s.we;closeSheet();saveShift();layout();if(veh)setFollow(true);if(was)setGroom(true)})};
 }
 $('power').onclick=()=>{unlock();offSheet()};
-function toWork(){
-  endIdle();shift.ack=Object.fromEntries(dues(2).map(d=>[d.k,d.lv]));
+function toWork(at){ // at:時間がたって、ひとりでに進むときの、アイドルが終わった時刻
+  const i=shift.idle;endIdle(at);shift.ack=Object.fromEntries(dues(2).map(d=>[d.k,d.lv]));
   if(shift.demo&&!demo){demoRun();toast('見本：2時間ほど圧雪したあとの状態から始めます');return}
-  saveShift();layout();if(veh)setFollow(true);
+  saveShift();layout();if(veh&&!still()&&!ar)setFollow(true);
+  if(set.auto)startGroom(at?`始業のアイドル ${i.d}分がたちました。圧雪を始めました`:'圧雪を始めました');
 }
-let ih=0,rung=0;
+let ih=0,rung=0,bell=0; // rung:最後に鳴らした時刻　bell:圧雪をひとりでに始めた時刻。画面に触るか動き出すまで知らせる
+const ring=()=>{rung=Date.now();beep([660,880,1100],'triangle')};
+addEventListener('pointerdown',()=>{bell=0},true);
 function idleHud(){
   const k=parked();if(!k)return;const i=shift.idle,now=inow(),e=eng(),end=i?i.t+i.d*6e4:0,left=i?Math.max(0,end-now):0,done=!!i&&!left,T=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
   $('ibar').classList.toggle('done',done);
@@ -584,14 +600,14 @@ function idleHud(){
   T('itime',k==='off'?`停止 ${hm(e.off)}`:`始動 ${hm(e.on)}`);
   $('iring').hidden=!i;$('ihero').className=i?'':'off';
   if(i){const s=Math.ceil(left/1000);T('icount',`${Math.floor(s/60)}:${pad(s%60)}`);$('ipb').style.strokeDashoffset=100-left/(i.d*600)}
-  T('isub',k==='off'?`今日の稼働 ${span(runMs(legs(mach.id)))}`:done?(k==='end'?'エンジンを止めてください':`${hm(end)} に終了`)+(now-end>6e4?`（${span(now-end)}経過）`:''):`${hm(end)} まで`+(shift.demo?`（デモは${FAST}倍速）`:''));
+  T('isub',k==='off'?`今日の稼働 ${span(runMs(legs(mach.id)))}`:done?(k==='end'?'エンジンを止めてください':`${hm(end)} に終了`)+(now-end>6e4?`（${span(now-end)}経過）`:''):shift.demo?`${hm(end)} まで（デモは${FAST}倍速）`:k==='start'&&set.auto?`${hm(end)} に圧雪開始`:`${hm(end)} まで`);
   const D=dues(1),dt=D.map(d=>`${MK[d.k]}　${d.t}`).join('\n');T('idue',dt);$('idue').hidden=!D.length;$('idue').className=D.some(d=>d.lv>1)?'due':'';
   $('iplan').hidden=k!=='start';$('inip').hidden=k==='start';if(k!=='start'){const q=[...lackF(shift.f||{}),...(stands().length&&shift.fuel.some(f=>!f.p)?['給油したスタンド']:[])];T('vnip',q.length?`まだ空いている所　${q.join('、')}`:'書いた内容を見直せます')}$('irec').hidden=!shift.rec||k==='start';if(shift.rec)T('irec',`${recName()}を記録中です。押すと登録へ進みます`);
   const du=tasks.filter(t=>t.type==='course'&&!t.done),rq=sorted().filter(t=>t.type==='req'&&!t.done),ur=rq.filter(t=>t.urgent).length;
   T('vduty',du.length?`${du.length} コース`:'選ぶ');T('nduty',du.map(ttitle).join('、'));T('vreq',rq.length?`${rq.length} 件${ur?`（急ぎ ${ur}）`:''}`:'追加する');T('nreq',rq.length?'押すと追加できます':'');
   const h=est(),f=litres(fuelOf(mach.id)),n=tasks.filter(t=>!t.done).length;
   T('vmeter',h==null?'未入力':h1(h)+' h');T('lmeter',old()?`${sd(readAt(mach))}の値`:'アワメーター');$('lmeter').className=old()?'old':'';T('vfuel',f?f+' L':fuelOf(mach.id).length?'記録あり':'未入力');T('vtask',n?`残り ${n}`:tasks.length?'完了':'なし');
-  if(!$('igo').dataset.sure)T('igo',k==='start'?(done?'作業へ進む':'アイドルを終えて作業へ'):k==='end'?'エンジンを止めた':shift.we?'日報を作る':'エンジンスタート');
+  if(!$('igo').dataset.sure)T('igo',k==='start'?(done?(set.auto?'圧雪を始める':'作業へ進む'):set.auto?'アイドルを終えて圧雪へ':'アイドルを終えて作業へ'):k==='end'?'エンジンを止めた':shift.we?'日報を作る':'エンジンスタート');
   $('igo').classList.toggle('pri',done||k==='off');
   if(!$('iback').dataset.sure)T('iback',k==='start'?'エンジンを止める':k==='end'?'作業に戻る':shift.we?'エンジンをかけ直す':'作業を終えて日報を作る');
   $('idemo').hidden=!shift.demo;const H=$('ibar').offsetHeight;if(H!==ih&&!$('ibar').hidden){ih=H;resize()}
@@ -605,16 +621,18 @@ $('igo').onclick=e=>{unlock();const k=parked(),b=e.currentTarget,L=idleLeft(),f=
   if(L)sureBtn(b,`残り${span(Math.max(6e4,L))}。もう一度押すと終えます`,f);else{clearTimeout(+b.dataset.sure);delete b.dataset.sure;f()}};
 $('iback').onclick=e=>{unlock();const k=parked(),b=e.currentTarget;
   if(k==='start')sureBtn(b,'もう一度押すと停止を記録します',engineOff);
-  else if(k==='end'){delete shift.we;shift.idle=null;saveShift();layout();if(veh)setFollow(true)}
+  else if(k==='end'){const on=shift.was;delete shift.we;delete shift.was;shift.idle=null;saveShift();layout();if(veh)setFollow(true);if(on)startGroom('圧雪の続きを始めました')}
   else if(shift.we)engineOn();else{shift.we=eng().off;saveShift();layout();closeForm()}};
 $('ibar').addEventListener('pointerdown',()=>{if(shift?.idle&&!idleLeft())shift.idle.ok=true});
 $('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=$('smach').onclick=()=>{tab='mach';menu()};
 setInterval(()=>{
-  const i=shift?.idle;
-  if(i&&!i.ok&&!idleLeft()){
+  const i=shift?.idle,end=i&&i.t+i.d*6e4;
+  if(i&&!idleLeft()&&i.k==='start'&&set.auto&&inow()-end<108e5){bell=Date.now();ring();toWork(end)} // 3時間より長くたってから開いたときは、ひとりでには始めない
+  else if(i&&!i.ok&&!idleLeft()){
     if(!i.rang){i.rang=Date.now();saveShift();if($('ibar').hidden||!$('sheet').hidden)toast(i.k==='start'?`始業のアイドル ${i.d}分がたちました`:`${i.d}分たちました。エンジンを止めてください`)}
-    if(Date.now()-i.rang<9e4&&Date.now()-rung>8000){rung=Date.now();beep([660,880,1100],'triangle')}
+    if(Date.now()-i.rang<9e4&&Date.now()-rung>8000)ring();
   }
+  if(bell&&(Date.now()-bell>9e4||gps?.v>1))bell=0;if(bell&&Date.now()-rung>8000)ring();
   if(!$('ibar').hidden)idleHud();if(!$('sheet').hidden)sheetTime();
 },250);
 function sheetTime(){ // 入力している間も、アイドルの残りが見えるようにする
@@ -840,11 +858,11 @@ async function finish(){
   pins=pins.filter(p=>p.k!=='winch');db.set('pins',pins);
   leave();openReport(s);
 }
-function coursesBy(){ // 車両ごとに、圧雪したコースの名前を走った順に並べる。通り抜けただけのコースは入れない
-  const o={};for(const k of chunks){if(k.g===0)continue;const m=o[(shift.eng.findLast(e=>e.on<=k.t)||shift.eng[0]).v]??=new Map();
+function coursesBy(E=shift.eng,F=C.filter(c=>cstat(c)===2)){ // 車両ごとに、圧雪したコースの名前を走った順に並べる。通り抜けただけのコースは入れない　E:始動の記録　F:完了にしたコース
+  const o={};for(const k of chunks){if(k.g===0)continue;const m=o[(E.findLast(e=>e.on<=k.t)||E[0])?.v]??=new Map();
     for(let i=2;i<k.p.length;i+=2){const n=courseAt(k.p[i],k.p[i+1]);if(n>=0)m.set(n,(m.get(n)||0)+Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1]))}}
   for(const v in o)o[v]=[...o[v]].filter(([n,d])=>pct(C[n])>=3&&d>=Math.min(150,C[n].len/2)).map(([n])=>cname(C[n]));
-  const all=Object.values(o).flat(),v0=shift.eng[0].v;for(const c of C)if(cstat(c)===2&&!all.includes(cname(c)))(o[v0]??=[]).push(cname(c)); // GPSが切れていても、完了にしたコースは入れる
+  const all=Object.values(o).flat(),v0=E[0]?.v;for(const c of F)if(!all.includes(cname(c)))(o[v0]??=[]).push(cname(c)); // GPSが切れていても、完了にしたコースは入れる
   return o;
 }
 function summary(){const by=n=>C.filter(c=>cstat(c)===n).map(c=>cname(c)+(n===1?`（${pct(c)}%）`:''));
@@ -853,7 +871,7 @@ function summary(){const by=n=>C.filter(c=>cstat(c)===n).map(c=>cname(c)+(n===1?
   return{id:shift.id,start:shift.start,end:shift.we&&eng().off||Date.now(),ws,we:Math.max(ws,we),demo:!!shift.demo,
     cars:[...used().map(u=>{const m=car(u.v),E=legs(u.v),rd=u.was?.rd??u.was?.at;return{v:u.v,name:m.name,kind:kindOf(m),pre:preOf(m),side:sideOf(m),ww:m.ww,crs:crs[u.v]||[],eng:E,idles:I.filter(i=>i.v===u.v),run:runMs(E),m0:u.m0,m1:u.m1,...(!u.typed&&u.m0!=null&&u.m1==null&&E[0].on-rd>2*864e5?{rd}:{}),fuel:fuelOf(u.v),maint:mt(m),due:dues(1,m).map(d=>`${MK[d.k]}　${d.t}`)}}),
       ...fleet.filter(m=>!legs(m.id).length&&mt(m).length).map(m=>({name:m.name,eng:[],maint:mt(m)}))],
-    dist,trav,...(made>1?{made:Math.round(made)}:{}),area:area(),done:by(2),doing:by(1),memo:shift.memo,f:shift.f??={},stands:stands(),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),
+    dist,trav,...(made>1?{made:Math.round(made)}:{}),...(shift.mend?{mend:shift.mend}:{}),area:area(),done:by(2),doing:by(1),memo:shift.memo,f:shift.f??={},stands:stands(),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),
     duty:tasks.filter(t=>t.type==='course').map(t=>t.c),tasks:sorted().map(t=>({type:t.type,title:ttitle(t),from:t.from||'',urgent:!!t.urgent,done:t.done||null,pct:t.type==='course'&&courseOf(t)?pct(courseOf(t)):null})),
     pins:pins.map(p=>({k:p.k,note:p.note||'',t:p.t,x:p.x,y:p.y}))}}
 function report(s){
@@ -1169,33 +1187,41 @@ function saveArea(c,poly){
 
 /* ---------- 走った線から範囲を作る ---------- */
 const TURN=20,CLOSE=6; // 折り返しを見つける長さ（m）／この倍までの塗り残しは、範囲の中とみなす（m）
-function reachOf(c,r){ // コースから r m 以内のマス
-  const m=new Uint8Array(GW*GH),set=n=>{m[n]=1};if(c.poly)eachInside(c.poly,set);else r+=cwid(c)/2;
+function reachOf(c,r,m=new Uint8Array(GW*GH)){ // コースから r m 以内のマス
+  const set=n=>{m[n]=1};if(c.poly)eachInside(c.poly,set);else r+=cwid(c)/2;
   for(const l of c.poly?[[...c.poly,c.poly[0],c.poly[1]]]:c.lines)for(let k=2;k<l.length;k+=2)eachCell(l[k-2],l[k-1],l[k],l[k+1],r,set);
   return m;
 }
-function strands(ch,c){ // 走行の記録を、折り返しとほかのコースとの境目で切り、1本ずつ選べる線にする
-  const J=[],out=[],far=c&&reachOf(c,50);
-  for(const k of ch){const e=J.at(-1),on=k.g!==0;if(e&&e.run===k.run&&e.g===on&&e.w===k.w&&Math.hypot(e.p.at(-2)-k.p[0],e.p.at(-1)-k.p[1])<1)for(let i=2;i<k.p.length;i++)e.p.push(k.p[i]);else J.push({run:k.run,g:on,w:k.w,p:[...k.p]})}
-  for(const{p,...o}of J){
-    const n=p.length/2,D=[0],B=[],cut=new Set();for(let i=1;i<n;i++)D[i]=D[i-1]+Math.hypot(p[2*i]-p[2*i-2],p[2*i+1]-p[2*i-1]);
+function strands(ch,c,all){ // 走行の記録を、折り返しとほかのコースとの境目で切り、1本ずつ選べる線にする
+  // all:圧雪した線を直すとき。どのコースでもよいので、コースに近いマスを渡す。続けて走ったまとまりごとに {src:元の記録, L:[線]} を返し、線には点ごとの時刻 T も持たせる
+  const J=[],out=[],far=all||c&&reachOf(c,50);
+  for(const k of ch){const e=J.at(-1),on=k.g!==0,T=all&&Array.from({length:k.p.length/2},(_,i)=>k.t+(k.s?.[i]||0)*1000);
+    if(e&&e.run===k.run&&e.g===on&&e.w===k.w&&!e.e&&!k.e&&Math.hypot(e.p.at(-2)-k.p[0],e.p.at(-1)-k.p[1])<1){const z=all&&(e.p.at(-2)!==k.p[0]||e.p.at(-1)!==k.p[1])?0:1;for(let i=2*z;i<k.p.length;i++)e.p.push(k.p[i]);if(all){for(let i=z;i<T.length;i++)e.T.push(T[i]);e.src.push(k)}}
+    else J.push({run:k.run,g:on,w:k.w,...(k.e?{e:1}:{}),p:[...k.p],T,src:[k],L:[]})}
+  for(const G of J){
+    const{p,T,src,L,...o}=G,n=p.length/2,D=[0],B=[],cut=new Set();for(let i=1;i<n;i++)D[i]=D[i-1]+Math.hypot(p[2*i]-p[2*i-2],p[2*i+1]-p[2*i-1]);
     for(let i=0,a=0,b=0;i<n;i++){ // 前後 20 m の向きの差
       while(a<i&&D[i]-D[a+1]>=TURN)a++;while(b<n-1&&D[b]-D[i]<TURN)b++;
       B[i]=D[i]-D[a]<TURN||D[b]-D[i]<TURN?0:Math.abs(turn(0,Math.atan2(p[2*b]-p[2*i],p[2*b+1]-p[2*i+1])-Math.atan2(p[2*i]-p[2*a],p[2*i+1]-p[2*a+1]),1));
     }
-    for(let i=1;i<n-1;i++)if(B[i]>1.75){let top=i,j=i;while(j<n&&B[j]>1.75){if(B[j]>B[top])top=j;j++}cut.add(top);i=j}
-    const own=[];for(let i=0;i<n;i++){const k=c?cellAt(p[2*i],p[2*i+1]):0;own[i]=!c||k>=0&&(owner[k]===c.i+1||!owner[k]&&!!far[k])}
-    if(c)for(let i=0,j;i<n;i=j){j=i+1;while(j<n&&own[j]===own[i])j++;if((i||j<n)&&D[j-1]-D[i]<TURN)own.fill(i?own[i-1]:own[j],i,j);else if(i&&own[i]!==own[i-1])cut.add(i)}
-    let a=0;for(const b of[...cut,n-1].sort((x,y)=>x-y)){if(D[b]-D[a]>=3)out.push({...o,p:p.slice(2*a,2*b+2),len:D[b]-D[a],own:own[(a+b)>>1],on:false});a=b}
+    if(!o.e)for(let i=1;i<n-1;i++)if(B[i]>1.75){let top=i,j=i;while(j<n&&B[j]>1.75){if(B[j]>B[top])top=j;j++}cut.add(top);i=j}
+    const own=[];for(let i=0;i<n;i++){const k=far?cellAt(p[2*i],p[2*i+1]):0;own[i]=!far||k>=0&&(all?!!far[k]:owner[k]===c.i+1||!owner[k]&&!!far[k])}
+    if(far&&!o.e)for(let i=0,j;i<n;i=j){j=i+1;while(j<n&&own[j]===own[i])j++;if((i||j<n)&&D[j-1]-D[i]<TURN)own.fill(i?own[i-1]:own[j],i,j);else if(i&&own[i]!==own[i-1])cut.add(i)}
+    let a=0;for(const b of[...cut,n-1].sort((x,y)=>x-y)){
+      if(all&&b<n-1&&Math.min(D[b]-D[a],D[n-1]-D[b])<3)continue; // 切れ端は、続きの線に含める
+      const q={...o,p:p.slice(2*a,2*b+2),len:D[b]-D[a],own:own[(a+b)>>1],on:false};if(all)L.push({...q,T:T.slice(a,b+1)});else if(q.len>=3)out.push(q);a=b}
   }
-  return out;
+  return all?J:out;
+}
+const share=(q,m)=>{let k=0;for(let i=0;i<q.p.length;i+=2){const n=cellAt(q.p[i],q.p[i+1]);if(n>=0&&m[n])k++}return k/(q.p.length/2)}; // 線のうち、マス m に入っている割合
+const lay=(q,r,m)=>{for(let i=2;i<q.p.length;i+=2)eachCell(q.p[i-2],q.p[i-1],q.p[i],q.p[i+1],r,n=>{m[n]=1})}; // 線から r m 以内のマスに印をつける
+function spread(F,near){ // near:選んだ線の近くのマス。隣に続く線を、広がらなくなるまで足す
+  for(let more=true;more;){more=false;for(const q of F)if(!q.on&&share(q,near)>=.6){q.on=true;lay(q,q.w/2+8,near);more=true}}
 }
 function choose(L,c){ // コースの中を圧雪した線と、その隣に続く線をはじめから選んでおく
   const G=L.filter(q=>q.g&&q.own),seed=reachOf(c,10),near=new Uint8Array(GW*GH);
-  const share=(q,m)=>{let k=0;for(let i=0;i<q.p.length;i+=2){const n=cellAt(q.p[i],q.p[i+1]);if(n>=0&&m[n])k++}return k/(q.p.length/2)};
-  const add=q=>{q.on=true;for(let i=2;i<q.p.length;i+=2)eachCell(q.p[i-2],q.p[i-1],q.p[i],q.p[i+1],q.w/2+8,n=>{near[n]=1})};
-  for(const q of G)if(share(q,seed)>=.5)add(q);
-  for(let more=true;more;){more=false;for(const q of G)if(!q.on&&share(q,near)>=.6){add(q);more=true}}
+  for(const q of G)if(share(q,seed)>=.5){q.on=true;lay(q,q.w/2+8,near)}
+  spread(G,near);
 }
 function sweep(L){ // 選んだ線を圧雪の幅で塗り、すき間を埋めて、外側の輪郭を返す
   const S=[],on=L.filter(q=>q.on);if(!on.length)return null;
@@ -1249,6 +1275,7 @@ async function loadPick(P,i){
 }
 async function dayPick(d){const P=pick;await loadPick(P,(P.want??P.i)+d);if(pick!==P)return;stale=true;pickHud()}
 function pickHud(){
+  const m=!!pick.mend;$('lbar').classList.toggle('mend',m);for(const i of['lprev','lnext','lfix'])$(i).hidden=m;$('lbar').setAttribute('aria-label',m?pick.name:'走った線から圧雪範囲を登録');$('lsave').textContent=m?'この通りに直す':'この範囲で保存';if(m){mendHud();return}
   const P=pick,S=P.shape,s=P.src[P.i],all=P.L.length&&P.L.every(q=>q.on);
   $('lname').textContent=P.name;$('lday').textContent=s?md(s.start):'今回の作業';$('lprev').disabled=P.i>=P.src.length-1;$('lnext').disabled=P.i<=0;
   $('linfo').innerHTML=S?`<b>${S.n}本　${ha(polyArea(S.poly))} ha</b><small>${S.rest>50?`離れた所にある ${ha(S.rest)} ha は入りません。分けて登録してください。`:S.hole>400?'囲まれた内側も範囲に入ります。':'線をタップして、入れる・外すを選べます。'}</small>`
@@ -1257,11 +1284,12 @@ function pickHud(){
 }
 function tapLine(x,y){
   const[mx,my]=toMap(x,y);let b=null,bd=24/cam.s;
-  for(const q of pick.L)for(let i=2;i<q.p.length;i+=2){const ax=q.p[i-2],ay=q.p[i-1],dx=q.p[i]-ax,dy=q.p[i+1]-ay,t=clamp(((mx-ax)*dx+(my-ay)*dy)/(dx*dx+dy*dy||1),0,1),d=Math.hypot(mx-ax-t*dx,my-ay-t*dy);if(d<bd){bd=d;b=q}}
-  if(!b)return;b.on=!b.on;pick.shape=sweep(pick.L);pickHud();
+  for(const q of pick.mend?pick.L.filter(seen):pick.L)for(let i=2;i<q.p.length;i+=2){const ax=q.p[i-2],ay=q.p[i-1],dx=q.p[i]-ax,dy=q.p[i+1]-ay,t=clamp(((mx-ax)*dx+(my-ay)*dy)/(dx*dx+dy*dy||1),0,1),d=Math.hypot(mx-ax-t*dx,my-ay-t*dy);if(d<bd){bd=d;b=q}}
+  if(!b)return;b.on=!b.on;if(pick.mend)mendView();else pick.shape=sweep(pick.L);pickHud();
 }
 function trace(p){for(let i=0;i<p.length;i+=2){const q=toScr(p[i],p[i+1]);i?g.lineTo(...q):g.moveTo(...q)}}
 function drawPick(){
+  if(pick.mend){drawMend();return}
   g.lineJoin=g.lineCap='round';const line=(on,w,c)=>{g.beginPath();for(const q of pick.L)if(q.on===on)trace(q.p);g.lineWidth=w;g.strokeStyle=c;g.stroke()};
   if(pick.shape){g.beginPath();trace(pick.shape.poly);g.closePath();g.fillStyle=K.editF;g.fill()}
   const w=clamp(cam.s*2,1,2.6);line(false,w+2,K.halo);line(false,w*.7,K.txt3);line(true,w+2,K.onS);line(true,w,K.duty); // 引いて見るときは細くして、範囲の縁を隠さない
@@ -1271,10 +1299,10 @@ function drawRec(){ // 記録している線を、走りながら見せる
   g.lineJoin=g.lineCap='round';g.beginPath();for(const k of chunks)if(k.t>=shift.rec.t)trace(k.p);g.lineWidth=7;g.strokeStyle=K.onS;g.stroke();g.lineWidth=3.6;g.strokeStyle=K.duty;g.stroke();
 }
 $('lprev').onclick=()=>dayPick(1);$('lnext').onclick=()=>dayPick(-1);
-$('lall').onclick=()=>{const v=!pick.L.every(q=>q.on);for(const q of pick.L)q.on=v;pick.shape=sweep(pick.L);pickHud()};
+$('lall').onclick=()=>{if(pick.mend){mendAll();return}const v=!pick.L.every(q=>q.on);for(const q of pick.L)q.on=v;pick.shape=sweep(pick.L);pickHud()};
 $('lfix').onclick=()=>{const P=pick;pick=null;startEdit(P.c,P.shape.poly)};
-$('lcancel').onclick=()=>{const P=pick;closeMap();toast('範囲の登録をやめました',()=>{if(still())return;pick=P;setFollow(false);pickHud();layout();if(P.shape)fit(boundsOf({poly:P.shape.poly}),44)})};
-$('lsave').onclick=()=>saveArea(pick.c,pick.shape.poly);
+$('lcancel').onclick=()=>{const P=pick;if(P.mend){closeMend(P);return}closeMap();toast('範囲の登録をやめました',()=>{if(still())return;pick=P;setFollow(false);pickHud();layout();if(P.shape)fit(boundsOf({poly:P.shape.poly}),44)})};
+$('lsave').onclick=()=>pick.mend?saveMend():saveArea(pick.c,pick.shape.poly);
 function markLine(){closeChunk();if(gps&&(shift.demo||Date.now()-gps.t<4000)&&gps.acc<=ACC_MAX)paint(gps.x,gps.y,groom)} // ここで線を切る
 const recName=()=>shift.rec.key?`${shift.rec.name}の範囲`:'新しい範囲';
 function startRec(c){
@@ -1288,9 +1316,102 @@ async function endRec(){
 function recHud(){
   const r=!still()&&!ar&&!parked()&&shift?.rec;$('rec').hidden=!r;if(!r)return;
   let d=0;for(const k of chunks)if(k.t>=r.t)for(let i=2;i<k.p.length;i+=2)d+=Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1]);
-  $('rname').textContent=recName();$('rlen').textContent=`記録中　${d<1000?Math.round(d)+' m':km(d)+' km'}`;
+  $('rname').textContent=recName();$('rlen').textContent=`記録中　${len1(d)}`;
 }
 $('rend').onclick=()=>endRec();
+
+/* ---------- 走った線を、あとから圧雪した線に直す ---------- */
+// 「圧雪を開始」を押さずに走った線も記録に残っているので、あとから圧雪にできる。逆に、圧雪した線から外すこともできる
+// 選ぶ線 {g:いま圧雪かどうか, on:直したあと, pre:はじめに選んであったか, p, T:点ごとの時刻, link:途切れた所をつなぐ推定の線なら、前と後の線}
+const len1=d=>d<1000?Math.round(d)+' m':km(d)+' km',lenAll=L=>len1(L.reduce((m,q)=>m+q.len,0));
+const seen=q=>!q.link||q.link.every(x=>x.on); // つなぐ線は、前と後の両方が圧雪のときだけ使う
+function mendOf(ch,from=0){ // コースの中や、その隣を走っただけの線は、はじめから選んでおく。もう圧雪してある所を通った線と、from（前に直した時刻）より前の線は選ばない
+  const all=new Uint8Array(GW*GH),done=new Uint8Array(GW*GH),near=new Uint8Array(GW*GH);for(const c of C)reachOf(c,40,all);
+  const G=strands(ch,null,all),L=G.flatMap(q=>q.L);for(const q of L){q.on=q.g;if(q.g){lay(q,q.w/2,done);lay(q,q.w/2+8,near)}}
+  const rest=q=>{const b=box({p:q.p}).bb;return Math.hypot(b[2]-b[0],b[3]-b[1])<12&&q.T.at(-1)-q.T[0]>6e4}; // 止まっていた間のゆれ
+  const F=L.filter(q=>!q.g&&q.T[0]>=from&&share(q,done)<.5&&!rest(q));for(const q of F)if(q.own){q.on=true;lay(q,q.w/2+8,near)}
+  spread(F,near);
+  for(let i=1;i<G.length;i++){ // 測位が途切れた所。短くて無理のない所は、はじめからつなぐ
+    const A=G[i-1].L.at(-1),B=G[i].L[0],a={x:A.p.at(-2),y:A.p.at(-1)},b={x:B.p[0],y:B.p[1]},D=Math.hypot(b.x-a.x,b.y-a.y),t=A.T.at(-1),s=Math.max(0,B.T[0]-t)/1000;
+    if(D<8||D>s*8+30||s>1800)continue; // ほとんど離れていない／測位の飛び／長く途切れた所
+    const p=route(a,b),l=p&&lenOf(p);if(!p||l>1500)continue;
+    const w=(t-A.T[0])/1000,r=l/((w>9?Math.max(A.len/w,1):2.5)*s),T=[t];let d=0;for(let k=2;k<p.length;k+=2){d+=Math.hypot(p[k]-p[k-2],p[k+1]-p[k-1]);T.push(t+s*1000*d/(l||1))}
+    L.push({run:A.run,w:A.w,g:false,e:1,link:[A,B],p,T,len:l,on:s<=300&&(l<=60||r>=.45&&r<=1.9)&&!(A.g&&B.g)});
+  }
+  for(const q of L)q.pre=q.on;return{G,L};
+}
+async function openMend(s,back){ // s:終えた記録。なければ今の作業　back:終えたあとに戻る画面
+  if(!s)markLine();const ch=(s?await chunksOf(s):chunks.filter(k=>k!==cur)).filter(k=>k.p.length>3).sort((a,b)=>a.t-b.t);
+  if(!ch.length){toast('走った線の記録がありません');return}
+  closeSheet();edit=past=null;pick={mend:true,s,sh:shift,ch0:ch,at:Date.now(),name:mendName(ch.some(k=>k.g===0)),back,...mendOf(ch,(s||shift).mend)};
+  showMend();
+}
+const mendName=t=>t?'走った線を圧雪にする':'圧雪した線を直す';
+function showMend(){
+  setFollow(false);mendView();pickHud();layout();const N=pick.L.filter(q=>q.on&&!q.g),b=[1e9,1e9,-1e9,-1e9];for(const q of N.length?N:pick.L)for(let i=0;i<q.p.length;i+=2)grow(b,q.p[i],q.p[i+1]);
+  fit([b[0]-20,b[1]-20,b[2]+20,b[3]+20],30);
+}
+function mendView(){ // 地図の圧雪の筋を、直したあとの形で見せる
+  pick.ch=pick.L.filter(q=>seen(q)&&(q.on||!q.e)).map(q=>{q.v??=box({w:q.w,p:q.p,...(q.e?{e:1}:{})});q.v.g=q.on?1:0;return q.v});stale=true;
+}
+const mended=P=>{const S=P.L.filter(seen);return[S.filter(q=>q.on&&!q.g),S.filter(q=>!q.on&&q.g)]}; // [圧雪にする線, 外す線]
+function mendHud(){
+  const P=pick,[up,dn]=mended(P),own=P.L.filter(q=>!q.link),all=own.every(q=>q.on);
+  $('lname').textContent=P.name;$('lday').textContent=P.s?`${md(P.s.start)} ${hm(P.s.start)}〜`:'今回の作業';
+  $('linfo').innerHTML=up.length||dn.length?`<b>${[up.length&&`圧雪にする ${lenAll(up)}`,dn.length&&`${up.length?'':'圧雪から'}外す ${lenAll(dn)}`].filter(Boolean).join('、')}</b><small>線をタップして、入れる・外すを選べます。${up.some(q=>q.e)?'点線は、途切れた所の推定です。':''}</small>`
+    :'<b>直す線を選んでください</b><small>線をタップすると、圧雪にするか外すかが変わります。</small>';
+  $('lall').textContent=all?'元に戻す':'全部選ぶ';$('lall').disabled=all&&own.every(q=>q.g);$('lsave').disabled=!(up.length||dn.length);dirty=true;refoot();
+}
+function mendAll(){ // 全部選んだあとは、はじめの選び方に戻す。はじめから全部選んであったときは、直す前に戻す
+  const L=pick.L.filter(q=>!q.link),all=L.every(q=>q.on),pre=L.every(q=>q.pre);
+  if(all)for(const q of pick.L)q.on=q.link||!pre?q.pre:q.g;else for(const q of L)q.on=true;mendView();pickHud();
+}
+function drawMend(){ // 変える線だけを色で示す
+  const w=clamp(cam.s*2,1.2,2.8),line=(f,lw,c,dash)=>{for(const e of[false,true]){g.beginPath();for(const q of pick.L)if(!!q.e===e&&seen(q)&&f(q))trace(q.p);g.setLineDash(e||dash?[7,7]:[]);g.lineWidth=lw;g.strokeStyle=c;g.stroke()}g.setLineDash([])};
+  g.lineJoin=g.lineCap='round';const off=q=>!q.on&&!q.g,dn=q=>!q.on&&q.g,up=q=>q.on&&!q.g;
+  line(off,w+2,K.halo);line(off,w*.8,K.trav);line(dn,w+2.4,K.halo);line(dn,w,K.warn,true);line(up,w+2,K.onS);line(up,w,K.duty);
+}
+function closeMend(P){ // 直さずに戻る
+  const moved=P.L.some(q=>q.on!==q.pre);closeMap();P.back?.();
+  if(moved)toast('線を直すのをやめました',()=>{if(edit||pick||shift!==P.sh)return;closeSheet();past=null;pick=P;showMend()});
+}
+function recut(P,id){ // 直した線を含むまとまりだけを、記録の形に作り直す
+  const add=[],del=[];let n=P.s?P.ch0.reduce((m,k)=>Math.max(m,+k.id.split('-').at(-1)||0),0):seq;
+  const put=(o,p,T,x)=>{for(let i=1;i<T.length;i++)T[i]=Math.max(T[i],T[i-1]);for(let a=0;a<T.length-1;a+=119){const t=T.slice(a,a+120);add.push(box({id:`${id}-${pad(++n).padStart(6,'0')}`,shift:id,run:o.run,w:o.w,...x,p:p.slice(2*a,2*a+2*t.length),t:Math.round(t[0]),s:t.map(v=>Math.round((v-t[0])/1000))}))}};
+  P.G.forEach((G,i)=>{
+    const L=G.L,A=P.G[i-1]?.L.at(-1),B=P.G[i+1]?.L[0],z=L.at(-1),close=(a,b)=>Math.hypot(a.p.at(-2)-b.p[0],a.p.at(-1)-b.p[1])<8;
+    if(!L.some(q=>q.on!==q.g))return;del.push(...G.src);if(G.e)return;
+    for(let a=0,b;a<L.length;a=b){
+      const p=[...L[a].p],T=[...L[a].T];for(b=a+1;b<L.length&&L[b].on===L[a].on;b++){for(let k=2;k<L[b].p.length;k++)p.push(L[b].p[k]);for(let k=1;k<L[b].T.length;k++)T.push(L[b].T[k])}
+      if(L[a].on&&!a&&!L[0].g&&A?.on&&A.g&&close(A,L[0])){p.unshift(A.p.at(-2),A.p.at(-1));T.unshift(A.T.at(-1))} // ボタンを押した前後の、数 m のすき間を埋める
+      if(L[a].on&&b===L.length&&!z.g&&B?.on&&close(z,B)){p.push(B.p[0],B.p[1]);T.push(B.T[0])}
+      put(G,p,T,{g:L[a].on?1:0});
+    }
+  });
+  for(const q of P.L)if(q.link&&q.on&&seen(q))put(q,q.p,q.T,{g:1,e:1});
+  if(!P.s)seq=n;return{add,del};
+}
+function saveMend(){
+  const P=pick,s=P.s,sh=shift,[up,dn]=mended(P),{add,del}=recut(P,(s||sh).id),back=()=>{closeSheet();closeMap();P.back?.()};let rev; // rev:取り消し
+  if(s){ // 終えた記録。日報の距離とコースも数え直す
+    const{_c,...rec}=s,was=structuredClone(rec),put=(A,D)=>{P.ch0=swapped(P.ch0,A,D);if(s._c)s._c=P.ch0;else db.swap(A,D,'hist',hist);if(ghost?.id===s.id){const{id,day}=ghost;ghost=Object.assign([...P.ch0],{id,day})}};
+    recount(s,swapped(P.ch0,add,del));s.mend=P.at;unprint(s);put(add,del);
+    rev=()=>{if(!hist.includes(s))return;for(const k in s)if(k!=='_c')delete s[k];Object.assign(s,was);put(del,add);back()};
+  }else{
+    const st={...sh.stat},m=sh.mend,b4=C.map(pct),put=(A,D)=>{runDist=chunks.reduce((m,k)=>k.g!==0&&k.run===run?m+lenOf(k.p):m,0);if(!sh.demo)db.swap(A,D,'shift',sh);stale=dirty=true;hud()};
+    sh.mend=P.at;chunks=swapped(chunks,add,del);recover();for(const c of C)if(pct(c)>=3?cstat(c)===0:cstat(c)===1&&b4[c.i]>=3)sh.stat[c.key]=pct(c)>=3?1:0;put(add,del);
+    rev=()=>{if(shift!==sh)return;sh.stat=st;if(m)sh.mend=m;else delete sh.mend;chunks=swapped(chunks,del,add);recover();put(del,add);if(P.back)back()};
+  }
+  back();toast([up.length&&`走った線 ${lenAll(up)} を圧雪にしました`,dn.length&&`${lenAll(dn)} を圧雪から外しました`].filter(Boolean).join('。'),rev);
+}
+function recount(s,ch){ // 線を直した記録の、距離、面積、コースの進み具合を数え直す。いま動いている作業の数は、あとで元に戻す
+  const keep=chunks,bare=t=>t.replace(/（\d+%）$/,''),F=C.filter(c=>s.done.includes(cname(c))),was=new Set(s.doing.map(bare)),E=(s.cars||[]).flatMap((c,v)=>(c.eng||[]).map(e=>({on:e.on,v}))).sort((a,b)=>a.on-b.on);
+  chunks=ch;recover();const crs=coursesBy(E,F),on=C.filter(c=>!F.includes(c)&&(pct(c)>=3?!cp[c.key]?.skip||was.has(cname(c)):was.has(cname(c))&&!(s.cov?.[c.key]>=3)));
+  Object.assign(s,{dist,trav,area:area(),doing:[...on.map(c=>`${cname(c)}（${pct(c)}%）`),...s.doing.filter(t=>!C.some(c=>cname(c)===bare(t)))],cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)]))});
+  if(made>1)s.made=Math.round(made);else delete s.made;(s.cars||[]).forEach((c,v)=>{if(c.eng?.length)c.crs=crs[v]||[]});
+  for(const t of s.tasks||[]){const c=t.type==='course'&&C.find(c=>cname(c)===t.title);if(c)t.pct=pct(c)}
+  chunks=keep;recover();
+}
 
 /* ---------- 過去の走行 ---------- */
 const chunksOf=async h=>(h._c||(await db.chunks(h.id))||[]).map(box);
@@ -1324,6 +1445,7 @@ $('prange').oninput=e=>{const p=past;p.play=false;p.T=p.t0+(p.t1-p.t0)*e.target.
 const nextDay=d=>{for(let i=past.i+d;hist[i];i+=d)if(!hist[i].man)return i;return-1}; // 手入力の日報は、走行を再生できないので飛ばす
 $('pprev').onclick=()=>openPast(nextDay(1),past.c);$('pnext').onclick=()=>openPast(nextDay(-1),past.c);
 $('parea').onclick=()=>openPick(past.c,{h:past.s});
+$('pmend').onclick=()=>{const{s,c}=past;openMend(s,()=>openPast(hist.indexOf(s),c))};
 $('prep').onclick=()=>openReport(past.s,true);
 $('pghost').onclick=()=>{if(ghost?.id===past.s.id){ghost=null;toast('重ねるのをやめました')}else{ghost=past.ch;ghost.id=past.s.id;ghost.day=md(past.s.start);toast('作業中の地図に、この日の圧雪を薄く重ねます')}pastHud()};
 $('pclose').onclick=()=>{past=null;cam.rot=0;layout();if(shift&&veh)setFollow(true);else whole()};
@@ -1332,25 +1454,26 @@ function logTab(keep){
   const s=shift&&summary();
   sheet(shift?'今回の作業':'過去の記録',(s?`<dl class="sum"><div><dt>作業時間</dt><dd>${Math.floor((s.we-s.ws)/36e5)}:${pad(Math.floor((s.we-s.ws)/6e4)%60)}</dd></div><div><dt>圧雪距離</dt><dd>${km(s.dist)}<small>km</small></dd></div><div><dt>面積</dt><dd>${ha(s.area)}<small>ha</small></dd></div></dl>
   <label for="memo">メモ（雪質、積雪、申し送りなど）</label><textarea id="memo" maxlength="1000">${esc(shift.memo)}</textarea>
-  <div class="two"><button data-a="rep">日報を見る</button><button data-a="undo" ${chunks.some(k=>k.g!==0)?'':'disabled'}>直前の圧雪を消す</button></div>
+  <div class="two"><button data-a="rep">日報を見る</button><button data-a="undo" ${chunks.some(k=>k.g!==0)?'':'disabled'}>直前の圧雪を消す</button></div>${mendBtn(s)}
   ${parked()==='end'?'':`<button class="pri" style="width:100%;min-height:60px" data-a="fin">${shift.we?'日報を作る':'作業を終える'}</button>`}<h3>過去の記録</h3>`:'')+
   `<div class="two"><button data-a="man">日報を手入力</button><button data-a="bulk" ${hist.length?'':'disabled'}>まとめて印刷</button></div>`+
   (hist.length?`<ul class="list">${hist.map((h,i)=>`<li class="lg"><button class="row" data-a="h" data-v="${i}"><span>${day(h.start)}<br><small class="sub">${[h.man?'手入力':`${hm(h.start)}〜${hm(h.end)}`,esc((h.cars||[]).filter(rode(h)).map(c=>c.name).filter(Boolean).join('、')),...(h.man?[]:[`完了 ${h.done.length} コース`,`${km(h.dist)} km`])].filter(Boolean).map(x=>`<i>${x}</i>`).join('')}</small></span></button><button data-a="nip" data-v="${i}">日報</button></li>`).join('')}</ul>`:'<p>作業を終えると、日ごとの走行データがここに残り、地図で再生できます。データはこのiPhoneの中だけに保存されます。</p>')+(ghost?`<button class="wide" data-a="unghost">${ghost.day}の圧雪を重ねるのをやめる</button>`:''),{tabs:true,keep});
   if($('memo'))$('memo').oninput=e=>{shift.memo=e.target.value;saveShift()};
   let sure=false;
   act=(a,v,b)=>{
-    if(a==='rep')openReport(summary());if(a==='nip')openReport(hist[v],true);if(a==='h')openPast(+v);if(a==='man')manualSheet();if(a==='bulk')bulkSheet();
+    if(a==='rep')openReport(summary());if(a==='nip')openReport(hist[v],true);if(a==='h')openPast(+v);if(a==='man')manualSheet();if(a==='bulk')bulkSheet();if(a==='mend')openMend();
     if(a==='unghost'){ghost=null;closeSheet()}
-    if(a==='undo'){const on=groom;setGroom(false);const r=chunks.filter(k=>k.g!==0).at(-1)?.run,cut=chunks.filter(k=>k.run===r);chunks=chunks.filter(k=>k.run!==r);if(!shift.demo)cut.forEach(k=>db.delChunk(k.id));recover();closeSheet();hud();
-      const sh=shift;toast(on?'圧雪を止めて、直前の分を消しました':'直前の圧雪を消しました',()=>{if(shift!==sh)return;chunks.push(...cut);if(!shift.demo)cut.forEach(k=>db.putChunk(k));recover();stale=dirty=true;hud()})}
+    if(a==='undo'){const on=groom;setGroom(false);const back=ungroom(chunks.filter(k=>k.g!==0).at(-1)?.run);closeSheet();toast(on?'圧雪を止めて、直前の分を消しました':'直前の圧雪を消しました',back)}
     if(a==='fin'){if(!sure){sure=true;b.textContent=!running()?'もう一度押すと日報へ進みます':`もう一度押すと${shift.idle?'':'圧雪を止めて、'}${mach.idle}分のアイドルへ進みます`;return}goEnd()}
   };
 }
 /* ---------- 日報。用紙と同じ形にして、印刷と保存ができるようにする ---------- */
 // 記録の f に、用紙へ書く内容を持つ {wx:天気,wo:天気のほか,in:出勤,out:退勤,name:氏名,oth:圧雪車以外の車両,per:{車両:{kind,pre,work:作業内容,chk:点検,rec:点検整備記録,w0,w1:ウインチのアワメーター}}}
 const live=s=>!!shift&&s.id===shift.id,rode=s=>c=>s.man||c.eng.length>0; // rode:その記録で運転した車両だけを選ぶ
+const unprint=s=>{for(const p of Object.values(s.f?.per||{}))delete p.out};
+const mendBtn=(x,v='',n='')=>x.dist+x.trav>50?`<button class="wide" data-a="mend" data-v="${v}">${mendName(x.trav>50)}${n}${x.trav>50?`<small>圧雪を押さずに走った ${len1(x.trav)} が残っています</small>`:''}</button>`:'';
 function keepRec(s){ // 直した日報は、まだ印刷していない扱いに戻す
-  if(live(s)){saveShift();return}for(const p of Object.values(s.f?.per||{}))delete p.out;
+  if(live(s)){saveShift();return}unprint(s);
   if(s.man){manTime(s);if(!hist.includes(s))hist.push(s);hist.sort((a,b)=>b.start-a.start)}saveKV('hist',hist);
 }
 const me=()=>set.me||whoIs(car(home))[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
@@ -1392,13 +1515,13 @@ function pageOf(L,R){ // 用紙1枚に書く内容　R:同じ日の記録すべ�
 }
 let pics=[],pno=0; // 表示中の用紙の画像／描いている間に別の画面へ移ったかを見分ける番号
 async function openReport(s,old){ // old:「記録」から開いたとき。削除もできる
-  const t=report(s),R=sameDay(s),miss=lack(s),my=++pno;let file=null,sure=false;
-  sheet(s.demo?'日報（見本）':'日報',`${miss.length?`<p class="lack">まだ空いている所　<b>${miss.join('、')}</b></p>`:''}<div class="paper" id="paper" data-a="zoom"><p>用紙を描いています</p></div>
-  <p>${live(s)?'作業の途中の日報です。':'「記録」に残してあるので、あとからでも直せて、印刷できます。'}用紙を押すと大きくなります。<span class="nite">夜の表示なので暗くしています。印刷は白い紙に黒です。</span></p>
+  const t=report(s),R=sameDay(s),miss=lack(s),my=++pno,M=R.filter(x=>!x.man),mb=f=>M.filter(x=>f===(!x.mend&&x.trav>1e3&&x.trav>x.dist)).map(x=>mendBtn(x,R.indexOf(x),M.length>1?`（${hm(x.start)}〜）`:'')).join('');let file=null,sure=false; // mb(true):圧雪の押し忘れらしい記録。上に出す
+  sheet(s.demo?'日報（見本）':'日報',`${miss.length?`<p class="lack">まだ空いている所　<b>${miss.join('、')}</b></p>`:''}${mb(true)}<div class="paper" id="paper" data-a="zoom"><p>用紙を描いています</p></div>
+  <p>${live(s)?'作業の途中の日報です。':'「記録」に残してあるので、あとからでも直せて、印刷できます。'}用紙を押すと大きくなります。<span class="nite">夜の表示なので暗くしています。印刷は白い紙に黒です。</span></p>${mb(false)}
   <details class="more"><summary>文章の日報</summary><pre id="rtext">${esc(t)}</pre><div class="two"><button data-a="copy">文章をコピー</button>${navigator.share&&!framed?'<button data-a="share">文章を送る</button>':''}</div></details>${old?'<button class="danger wide" data-a="del">この記録を削除</button>':''}
   <div class="two stick"><button data-a="edit">${miss.length?'書き足す':'書き直す'}</button><button class="pri" data-a="out" disabled>印刷・保存</button></div>`,{});
   act=async(a,_,b,e)=>{
-    if(a==='edit')editReport(s,old);
+    if(a==='edit')editReport(s,old);if(a==='mend'){const x=R[_];openMend(live(x)?null:x,()=>openReport(live(s)?summary():s,old))}
     if(a==='zoom'&&file){ // 押した所が真ん中に来るように、大きさを切り替える
       const r=b.getBoundingClientRect(),x=(e.clientX-r.left+b.scrollLeft)/b.scrollWidth,y=(e.clientY-r.top)/r.height;b.classList.toggle('big');b.scrollLeft=x*b.scrollWidth-b.clientWidth/2;const B=$('sbody');B.scrollTop+=b.getBoundingClientRect().top+y*b.offsetHeight-e.clientY}
     if(a==='out'&&await giveFile(file))markOut(groups(R));
@@ -1536,6 +1659,7 @@ function setTab(keep){
   <div class="fld"><span>コース幅の標準<small>コースごとに変えることもできます</small></span>${stepper('scw',set.cw,'m')}</div>
   <div class="fld"><span>危険箇所を知らせる距離</span>${stepper('warn',set.warn,'m')}</div>
   <div class="fld"><span>警告音</span>${sw('sound',set.sound,'警告音')}</div>
+  <div class="fld"><span>アイドルのあと、自動で圧雪を開始<small>始業のアイドルの時間が終わると、そのまま圧雪中にします</small></span>${sw('auto',set.auto,'アイドルのあと、自動で圧雪を開始')}</div>
   <h3>日報</h3><label for="sme">氏名</label><input type="text" id="sme" maxlength="40" autocomplete="off" value="${esc(me())}"><div class="fld"><span>スタンド<small>${stands().length?esc(stands().map(q=>q.n).join('、')):'登録すると、給油のときに選べます'}</small></span><button data-a="st">${stands().length?'直す':'登録'}</button></div>
   ${shift&&!shift.demo?`<div class="fld"><span>画面を消さない</span><strong>${lock&&!lock.released?'有効':'使えません'}</strong></div>`:''}
   <h3>記録の控えと引っ越し</h3><p>日報、走行データ、登録内容を1つのファイルにします。iPhoneを替えるときや、ホーム画面に入れ直すときに使います。</p>
@@ -1552,6 +1676,7 @@ function setTab(keep){
     if(a==='w')setWid(mach,v);
     if(a==='scw'){set.cw=clamp(set.cw+5*v,10,100);layoutCourses()}
     if(a==='warn')set.warn=clamp(set.warn+10*v,20,300);
+    if(a==='auto')set.auto=!set.auto;
     if(a==='sound'){set.sound=!set.sound;unlock();if(set.sound)setTimeout(()=>beep(),150)}
     saveKV('set',set);menu(true);hud()};
 }
@@ -1581,7 +1706,7 @@ function readAll(t){ // 日報と走行データの入ったファイル。登�
     per=o=>({...opt(o,'kind',v=>S(v,4)),...opt(o,'pre',v=>S(v,8)),...(Array.isArray(o.work)?{work:A(o.work).slice(0,12).map(w=>({a:tm(w.a),b:tm(w.b),t:S(w.t,120)}))}:{}),...(o.chk&&typeof o.chk==='object'?{chk:Object.fromEntries(NP.CHK.flatMap((_,i)=>o.chk[i]?[[i,{...opt(o.chk[i],'ok',v=>!!v),...opt(o.chk[i],'p',v=>S(v,30)),...opt(o.chk[i],'q',v=>S(v,12)),...opt(o.chk[i],'w',v=>S(v,60))}]]:[]))}:{}),...opt(o,'rec',v=>S(v,400)),...opt(o,'w0',z),...opt(o,'w1',z),...(N(o.out)?{out:o.out}:{})}),
     form=o=>({...opt(o,'wx',v=>T(v,4)),...opt(o,'wo',v=>S(v,10)),...opt(o,'in',tm),...opt(o,'out',tm),...opt(o,'name',v=>S(v,40)),...opt(o,'oth',v=>T(v,8)),per:Object.fromEntries(Object.entries(o.per||{}).filter(([k,v])=>k!=='__proto__'&&v&&typeof v==='object').map(([k,v])=>[S(k,20),per(v)]))}),
     carR=o=>({...(o.v?{v:S(o.v,20)}:{}),name:S(o.name,20),...opt(o,'kind',v=>S(v,4)),...opt(o,'pre',v=>S(v,8)),...opt(o,'side',v=>S(v,8)),ww:!!o.ww,...(Array.isArray(o.crs)?{crs:T(o.crs)}:{}),eng:A(o.eng).filter(e=>N(e.on)).map(e=>({on:e.on,...(N(e.off)?{off:e.off}:{}),...(e.v?{v:S(e.v,20)}:{})})),idles:A(o.idles).map(i=>({k:i.k==='end'?'end':'start',t:n(i.t),to:n(i.to),...(i.v?{v:S(i.v,20)}:{})})),run:n(o.run),m0:z(o.m0),m1:z(o.m1),...(N(o.rd)?{rd:o.rd}:{}),...(N(o.put)?{put:o.put}:{}),fuel:A(o.fuel).map(fuel),maint:A(o.maint).filter(e=>own(MK,e.k)&&N(e.h)).map(e=>({k:e.k,h:e.h})),due:T(o.due,80)});
-  const H=A(d.hist).filter(o=>typeof o.id==='string'&&/^[sm]\d+$/.test(o.id)&&N(o.start)&&N(o.end)).slice(0,3000).map(o=>({id:o.id,...(o.man&&/^\d{4}-\d{2}-\d{2}$/.test(o.day)?{man:true,day:o.day}:{}),start:o.start,end:o.end,ws:n(o.ws,o.start),we:n(o.we,o.end),...('demo'in o?{demo:false}:{}),...(Array.isArray(o.cars)?{cars:A(o.cars).map(carR)}:{}),dist:n(o.dist),trav:n(o.trav),...(N(o.made)?{made:o.made}:{}),area:n(o.area),done:T(o.done),doing:T(o.doing),memo:S(o.memo,1000),...(o.f&&typeof o.f==='object'?{f:form(o.f)}:{}),
+  const H=A(d.hist).filter(o=>typeof o.id==='string'&&/^[sm]\d+$/.test(o.id)&&N(o.start)&&N(o.end)).slice(0,3000).map(o=>({id:o.id,...(o.man&&/^\d{4}-\d{2}-\d{2}$/.test(o.day)?{man:true,day:o.day}:{}),start:o.start,end:o.end,ws:n(o.ws,o.start),we:n(o.we,o.end),...('demo'in o?{demo:false}:{}),...(Array.isArray(o.cars)?{cars:A(o.cars).map(carR)}:{}),dist:n(o.dist),trav:n(o.trav),...(N(o.made)?{made:o.made}:{}),...(N(o.mend)?{mend:o.mend}:{}),area:n(o.area),done:T(o.done),doing:T(o.doing),memo:S(o.memo,1000),...(o.f&&typeof o.f==='object'?{f:form(o.f)}:{}),
     stands:A(o.stands).map(q=>({n:S(q.n,12),p:S(q.p,16),ad:!!q.ad})).filter(q=>q.n),cov:Object.fromEntries(Object.entries(o.cov||{}).filter(([k,v])=>k!=='__proto__'&&N(v))),duty:T(o.duty),
     tasks:A(o.tasks).map(t=>({type:t.type==='req'?'req':'course',title:S(t.title),from:S(t.from,30),urgent:!!t.urgent,done:z(t.done),pct:z(t.pct)})),pins:A(o.pins).filter(p=>own(KINDS,p.k)&&N(p.x)&&N(p.y)).map(p=>({k:p.k,note:S(p.note,40),t:n(p.t),x:p.x,y:p.y}))})).filter(h=>!h.man||h.cars?.length);
   const K=A(d.chunks).filter(k=>typeof k.id==='string'&&typeof k.shift==='string'&&N(k.t)&&N(k.w)&&Array.isArray(k.p)&&k.p.length>3&&k.p.length%2===0&&k.p.every(N)).map(k=>({id:S(k.id,40),shift:S(k.shift,30),run:n(k.run),w:clamp(k.w,1,12),g:k.g===0?0:1,p:k.p,t:k.t,...(Array.isArray(k.s)&&k.s.length===k.p.length/2&&k.s.every(N)?{s:k.s}:{}),...(k.e?{e:1}:{})}));
@@ -1591,7 +1716,7 @@ function useReg(d){({set,cp,tasks,radio,areas,pins}=d);photoHud();if(set.photo)g
 function readBackup(t){ // 決まった形のものだけを受け取る
   let d;try{d=JSON.parse(t)}catch(e){return null}if(!d||d.app!=='assetsu')return null;
   const N=v=>typeof v==='number'&&isFinite(v),S=(v,n)=>String(v??'').slice(0,n),A=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],O=v=>v&&typeof v==='object'?Object.entries(v).filter(([k,o])=>k!=='__proto__'&&o&&typeof o==='object'):[],time=v=>N(v)?v:Date.now();
-  const lim={w:[2,8],cw:[10,100],warn:[20,300]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);if(typeof d.set?.sound==='boolean')st.sound=d.set.sound;if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);if(typeof d.set?.photo==='boolean')st.photo=d.set.photo;
+  const lim={w:[2,8],cw:[10,100],warn:[20,300]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);for(const k of['sound','auto','photo'])if(typeof d.set?.[k]==='boolean')st[k]=d.set[k];if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);
   if(Array.isArray(d.set?.stands))st.stands=A(d.set.stands).map(o=>({n:S(o.n,12).trim(),p:S(o.p,16),ad:!!o.ad})).filter((o,i,L)=>o.n&&L.findIndex(x=>x.n===o.n)===i).slice(0,12);if(typeof d.set?.me==='string')st.me=S(d.set.me,40);
   const one=(q,i)=>{const m={...MACH,id:S(q.id,20)||'v'+(i+1),log:[]};for(const k of['h','g','o'])m[k]=N(q[k])&&q[k]>=0?q[k]:null;m.at=time(q.at);m.name=S(q.name,20);m.no=S(q.no,16);m.rd=N(q.rd)?q.rd:null;m.mo=grOf(q.mo)?q.mo:'';m.mn=S(q.mn,20);m.yr=N(q.yr)?q.yr:null;m.ww=!!q.ww;m.w=N(q.w)?clamp(q.w,2,8):null;m.memo=S(q.memo,500);m.fk=q.fk===''||NP.KIND.includes(q.fk)?q.fk:null;m.fp=typeof q.fp==='string'?S(q.fp,8):null;m.wh=N(q.wh)&&q.wh>=0?q.wh:null;for(const[k,a,b]of[['ge',20,500],['o1',50,1000],['o2',50,1000],['idle',5,60]])if(N(q[k]))m[k]=clamp(q[k],a,b);m.o2=Math.max(m.o1,m.o2);
     m.log=A(q.log).filter(e=>own(MK,e.k)&&N(e.h)).slice(0,60).map(e=>({k:e.k,h:e.h,t:time(e.t),now:!!e.now}));return m};
@@ -1852,5 +1977,5 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={readAll,get s(){return{mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }

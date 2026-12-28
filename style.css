@@ -25,7 +25,7 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pri,.pri:active{background:var(--red);color:var(--onred)}
 .link{background:none;color:var(--soft);font-weight:500}.link:active{background:none;color:var(--ink)}
 .danger{background:none;color:var(--pink);box-shadow:inset 0 0 0 1.5px var(--line)}
-.wide{width:100%;min-height:56px}
+.wide{width:100%;min-height:56px}.wide small{display:block;font-size:14px;font-weight:500;opacity:.85}
 .act{min-height:78px;font-size:19px;font-weight:700;line-height:1.35}.act small{display:block;font-size:14px;font-weight:500;opacity:.85}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .trio{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}.trio button{padding:6px 4px;font-size:14px;min-height:52px}
@@ -201,6 +201,7 @@ input[type=date]{display:block;-webkit-appearance:none;appearance:none;width:100
 #ebar p,#pbar p,#lbar p,#abar p{font-size:14px;color:var(--soft);line-height:1.45}
 #ebar .two button,#lbar .two button{min-height:58px;font-size:17px}
 #lbar{gap:10px}#lbar .days{background:var(--panel);border-radius:14px}#lday{font-size:17px}#linfo b{font-size:20px;line-height:1.35;color:var(--ink);font-variant-numeric:tabular-nums}#linfo small{display:block;font-size:14px}
+#lbar.mend .days{display:block;background:none;text-align:left}#lbar.mend #lday{font-size:14px;font-weight:500;color:var(--soft)}
 .days{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:8px;align-items:center;text-align:center}.days button{padding:0;height:52px;display:grid;place-items:center;background:none}
 #pline{display:grid;grid-template-columns:60px minmax(0,1fr) auto;gap:12px;align-items:center}#pplay{width:58px;height:58px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--snow);color:var(--on)}
 #ptime{font-size:28px;min-width:2.6em;text-align:right}

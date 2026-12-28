@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>野沢温泉 圧雪マップ</title>
-<meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。担当コースと要請のタスク、無線番号の一覧、圧雪範囲の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
+<meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、無線番号の一覧、圧雪範囲の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d151e">
@@ -116,7 +116,7 @@
 <section id="pbar" aria-label="過去の走行" hidden>
   <div id="phead" class="days"><button id="pprev" aria-label="前の記録"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div><h2 id="pday"></h2><p id="psum"></p></div><button id="pnext" aria-label="次の記録"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div id="pline"><button id="pplay" aria-label="再生"></button><input type="range" id="prange" min="0" max="1000" aria-label="時刻"><strong id="ptime"></strong></div>
-  <div class="trio"><button id="prep">日報</button><button id="parea">範囲登録</button><button id="pghost" aria-pressed="false">重ねる</button><button id="pclose">閉じる</button></div>
+  <div class="trio"><button id="prep">日報</button><button id="pmend">圧雪に<br>直す</button><button id="parea">範囲<br>登録</button><button id="pghost" aria-pressed="false">重ねる</button><button id="pclose">閉じる</button></div>
 </section>
 
 <div id="shade" hidden></div>

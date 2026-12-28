@@ -1,6 +1,6 @@
 // 山の上で電波がなくても開けるように、アプリ一式を端末に保存する。
 // ファイルを変えたら V を上げる。
-const V='assetsu-14'; // 航空写真は別の入れ物（photo-1）に残すので、版が変わっても取り込み直さない
+const V='assetsu-15'; // 航空写真は別の入れ物（photo-1）に残すので、版が変わっても取り込み直さない
 const FILES=['./','index.html','style.css','app.js','nippo.js','map-data.js','groomers.js','photo.js','groomer-pb300.webp','groomer-pb300w.webp','groomer-pb600.webp','groomer-pb600w.webp','groomer-df430.webp','terrain.jpg','figures.woff2','manifest.webmanifest','icon-180.png','icon-192.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('assetsu-')&&n!==V).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
