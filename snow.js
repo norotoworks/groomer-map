@@ -59,14 +59,36 @@ function wide(z){ // 名前と値を置く所。横と縦に切ってみて、�
   for(let s=q[2]/2;s>.5;s/=2)for(let o=null;o!==q;){o=q;for(let k=0;k<8;k++)at(o[0]+s*Math.cos(k*Math.PI/4),o[1]+s*Math.sin(k*Math.PI/4))}
   return[Math.round(q[0]),Math.round(q[1])];
 }
-function zones(t,xy){ // [{k:番号,o:ほかにありうる番号,n:名前,a:広さha,w:平均の幅m,p:[輪,…],b:範囲,m:名前を置く所}]。輪は[x,y,x,y,…]。線のファイルでなければ null
-  let j;try{j=JSON.parse(String(t).replace(/^\uFEFF/,''))}catch(e){return null}const O=[];let all=0;
+const read=t=>{try{return JSON.parse(String(t).replace(/^\uFEFF/,''))}catch(e){return null}};
+function geo(xy){ // 面の形（Polygon か MultiPolygon）を {a:広さha,w:平均の幅m,p:[輪,…],b:範囲,m:名前を置く所} にする。輪は[x,y,x,y,…]。面でなければ null
+  let all=0;
   const ring=q=>{if(!Array.isArray(q))return null;const r=[];for(const c of q){const[x,y]=xy(+c?.[1],+c?.[0]);if(!(Math.abs(x)<3e4&&Math.abs(y)<3e4))return null;r.push(Math.round(x*10)/10,Math.round(y*10)/10)}
     const n=r.length;if(n>2&&r[0]===r[n-2]&&r[1]===r[n-1])r.length=n-2;all+=r.length;return r.length>5&&all<4e5?r:null};
-  for(const f of(Array.isArray(j?.features)?j.features:[]).slice(0,400)){const g=f?.geometry,q=f?.properties||{},z={k:key(String(q.no??'')),o:(Array.isArray(q.or)?q.or:[]).map(v=>key(String(v))).filter(Boolean),n:String(q.name??'').trim().slice(0,40),a:0,w:0,p:[]};let len=0;
+  return g=>{const z={a:0,w:0,p:[]};let len=0;
     for(const s of g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'&&Array.isArray(g.coordinates)?g.coordinates:[]){const R=(Array.isArray(s)?s:[]).map(ring);if(!R[0])continue;R.forEach((r,i)=>{if(!r)return;z.p.push(r);z.a+=areaOf(r)*(i?-1:1)/1e4;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2)len+=Math.hypot(r[i]-r[j],r[i+1]-r[j+1])})}
-    if(!(z.a>.001))continue;z.w=Math.round(2e5*z.a/len)/10;z.a=Math.round(z.a*1e3)/1e3;z.b=[1e9,1e9,-1e9,-1e9];for(const p of z.p)for(let i=0;i<p.length;i+=2){z.b=[Math.min(z.b[0],p[i]),Math.min(z.b[1],p[i+1]),Math.max(z.b[2],p[i]),Math.max(z.b[3],p[i+1])]}z.m=wide(z);O.push(z)}
+    if(!(z.a>.001))return null;z.w=Math.round(2e5*z.a/len)/10;z.a=Math.round(z.a*1e3)/1e3;z.b=[1e9,1e9,-1e9,-1e9];for(const p of z.p)for(let i=0;i<p.length;i+=2){z.b=[Math.min(z.b[0],p[i]),Math.min(z.b[1],p[i+1]),Math.max(z.b[2],p[i]),Math.max(z.b[3],p[i+1])]}z.m=wide(z);return z}
+}
+function zones(t,xy){ // [{k:番号,o:ほかにありうる番号,n:名前,…geo の形}]。線のファイルでなければ null
+  const j=read(t),O=[],G=geo(xy);
+  for(const f of(Array.isArray(j?.features)?j.features:[]).slice(0,400)){const q=f?.properties||{},z=G(f?.geometry);if(z)O.push({k:key(String(q.no??'')),o:(Array.isArray(q.or)?q.or:[]).map(v=>key(String(v))).filter(Boolean),n:String(q.name??'').trim().slice(0,40),...z})}
   return O.length?O:null;
+}
+/* 追加データ。区切りの線のファイルに、踏む範囲、道、目印、崖、配車表の言葉、注意、予定、写真を足したもの（plus,notes,days,pics）。
+   隊の中だけの情報なので、使う人が自分の端末で読み込む。このアプリには入れない。形の決まったものだけを受け取り、違えば null */
+function pack(t,xy){
+  const j=read(t),q=j?.plus;if(!q||typeof q!=='object')return null;const G=geo(xy),L=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],T=(v,n=60)=>typeof v==='string'?v.trim().slice(0,n):'',N=(v,a,b)=>typeof v==='number'&&v>=a&&v<=b?v:null,K=v=>(Array.isArray(v)?v:[]).map(v=>T(v)).filter(Boolean).slice(0,60);
+  const pt=c=>{const[x,y]=Array.isArray(c)?xy(+c[1],+c[0]):[NaN];return Math.abs(x)<3e4&&Math.abs(y)<3e4?[Math.round(x*10)/10,Math.round(y*10)/10]:null},line=l=>{const p=(Array.isArray(l)?l:[]).slice(0,5e3).map(pt);return p.length>1&&p.every(Boolean)?p.flat():null};
+  const c=L(q.courses).slice(0,200).map(o=>{const z=o.area?G(o.area):null,l=(Array.isArray(o.lines)?o.lines:[]).slice(0,60).map(line).filter(Boolean),r={k:T(o.key)};if(!r.k)return null;
+    for(const[a,v]of[['n',T(o.name)],['w',T(o.when,8)],['h',T(o.who,30)],['t',T(o.text,200)],['u',o.with?K(o.with):null],['y',o.early?K(o.early):null],['m',o.mate?K(o.mate):null],['e',T(o.near)],['p',T(o.by,30)],['b',N(o.width,3,40)],['f',N(o.full,30,100)]])if(v!==''&&v!==null)r[a]=v;
+    if(z)r.z={k:'',o:[],n:'',...z,...(o.thin?{thin:1}:{})};else if(l.length)r.L=l;return r}).filter(Boolean);
+  const m=L(q.marks).slice(0,60).map(o=>{const p=pt(o.at);return p&&T(o.name)?{t:T(o.name),x:p[0],y:p[1],k:T(o.kind,4)}:null}).filter(Boolean),h=L(q.cliffs).slice(0,60).map(o=>{const a=G(o.area),b=G(o.edge)||a;return a?{t:T(o.name)||'崖（目安）',p:a.p,q:b.p,b:b.b,m:a.m}:null}).filter(Boolean);
+  const pl=L(q.places).slice(0,200).map(o=>{const a=G(o.area),p=o.at?pt(o.at):null;return a&&T(o.name)?{t:T(o.name),k:K(o.courses),p:a.p,b:a.b,...(p?{x:p[0],y:p[1]}:{})}:null}).filter(Boolean); // 道の呼び名
+  const w={};for(const[k,v]of Object.entries(q.words&&typeof q.words==='object'?q.words:{}).slice(0,300))if(K(v).length)w[T(k,20)]=K(v);
+  const D=/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+  return{c,m,h,w,q:pl,s:L(q.pairs).slice(0,30).map(o=>({n:T(o.name),c:K(o.courses)})).filter(o=>o.n&&o.c.length>1),from:T(q.from),
+    notes:L(j.notes).slice(0,500).map(o=>({a:T(o.area,30),c:K(o.courses),t:T(o.text,400),...(T(o.on)?{on:T(o.on)}:{})})).filter(o=>o.t),
+    days:L(j.days).slice(0,1e3).filter(o=>D.test(o.date)&&T(o.name)).map(o=>({id:T(o.id)||`p${o.date}-${T(o.name)}`,d:o.date,h:T(o.hours,30),n:T(o.name),c:K(o.courses),m:T(o.memo,200)})),
+    pics:Object.fromEntries(Object.entries(j.pics&&typeof j.pics==='object'?j.pics:{}).filter(([,v])=>typeof v==='string'&&v.length<8e6).slice(0,20))};
 }
 function pair(R,Z){ // 記録の行と線を結ぶ。番号が同じものを、面積でも確かめる。番号がはっきりしない線は、面積がほぼ同じときだけ使う
   const L=[],M=new Map(),U=new Set();
@@ -88,5 +110,5 @@ function clip(z,[x,y,u,v]){ // 線で切って、(u,v) の向きと反対の側�
   if(!(q.a>.001))return z;q.w=Math.round(2e5*q.a/len)/10;q.a=Math.round(q.a*1e3)/1e3;q.m=wide(q);return q;
 }
 const byNum=(a,b)=>(num(a.n)||999)-(num(b.n)||999)||a.n.localeCompare(b.n,'ja',{numeric:true});
-return{num,key,guess,off,zones,pair,ranges,clip,near,within,parse,decode,when,rows,join,byNum,keys:Object.values(NUM),add:Object.values(ADD)};
+return{num,key,guess,off,zones,pack,pair,ranges,clip,near,within,parse,decode,when,rows,join,byNum,keys:Object.values(NUM),add:Object.values(ADD)};
 })();

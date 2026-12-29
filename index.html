@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>野沢温泉 圧雪マップ</title>
+<title>雪上車</title>
 <meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、手書きの配車表の写真から車両と担当コースを入れる読み取り、無線番号の一覧、圧雪範囲と夏道の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。SnowSatの公式画面を開くボタンがある（ログインは開いた先で本人が行う）。本人がSnowSatから保存したCSVを端末の中だけで読み、コースごとの積雪と前回との差を一覧と地図で見られる。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="圧雪マップ">
+<meta name="apple-mobile-web-app-title" content="雪上車">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png?v=14">
 <link rel="apple-touch-icon" href="icon-180.png?v=14">
@@ -67,7 +67,7 @@
 </footer>
 
 <section id="start" hidden>
-  <div id="sttl"><h1>野沢温泉 圧雪マップ</h1><button id="sdemo" class="link">デモで試す</button></div>
+  <div id="sttl"><h1 id="sname">雪上車</h1><button id="sday" hidden></button><button id="sdemo" class="link">デモで試す</button></div>
   <div id="shero"><button id="sgo" class="pri"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.8a8 8 0 1 0 11 0"/></svg><span>エンジン<br>スタート</span></button><button id="scar"></button></div>
   <p id="stext">押した時刻を記録し、アイドルタイマーが始まります。最初に位置情報の許可を求めます。</p>
   <button id="splan" hidden></button>
@@ -139,7 +139,7 @@
 
 <div id="shade" hidden></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="shead" hidden>
-  <div id="shtop"><h2 id="shead"></h2><span id="stime" hidden></span><button id="sclose" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="shtop"><h2 id="shead"></h2><span id="stime" hidden></span><button id="sfind" hidden><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>探す</span></button><button id="sclose" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="tabs" role="tablist" hidden></div>
   <div id="sbody"></div>
 </section>

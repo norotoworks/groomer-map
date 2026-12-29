@@ -103,12 +103,47 @@ def summer_roads(rows,courses,links,area):
                 if k.intersection(own).length/k.length>.8: continue # コースとほぼ同じ所を通る道は、コースとして出ている
                 out.append([round(v) for p in k.simplify(1.5).coords for v in p])
     return out
-roads=summer_roads(json.load(open('ov_segment.json')),courses,un,area)
 el=lambda x,y:G[min(134,max(0,int((Y1-y)/gs))),min(134,max(0,int((x-X0)/gs)))]
 courses.sort(key=lambda c:-max(el(*l[i:i+2]) for l in c[2] for i in range(0,len(l),2)))
+def renew(courses,links,rows): # 実際に圧雪している人に確かめて、直したところ。順番は変えない
+    C={c[0]:c for c in courses}; P=lambda l:list(zip(l[::2],l[1::2])); F=lambda q:[v for p in q for v in p]
+    at=lambda l,x,y:min(range(len(l)),key=lambda i:math.hypot(l[i][0]-x,l[i][1]-y))
+    # 湯の峰は、ブナ林から水無へ続く下のふちだけを圧雪する。上の斜面は閉鎖されている（元のデータの「水無A」は、閉鎖された斜面を通る線）
+    b=C['ブナ林コース'][2][0]; i=at(P(b),541.8,-15.2); C['ブナ林コース'][2][0]=F(P(b)[:i+1])
+    b,a=P(C['水無ゲレンデBコース'][2][0]),P(C['水無ゲレンデAコース'][2][0]); i=at(b,180.5,307.3); j=at(a,211.2,601.7)
+    yu=['湯の峰ゲレンデ','',[F([(541.8,-15.2),(525,60),(484,125)]+b[1:i+1])]]; C['水無ゲレンデBコース'][2][0]=F(b[i:]); shut=[F(a[:j+1])]
+    # 水無Aは、元のデータで名前のない線のほう。中間駅へ上がる道と、中間駅の前を通る線は、つなぎの線に残す
+    m=[P(l) for l in links]; u=next(l for l in m if at(l,-341.1,549.6)==len(l)-1 and math.hypot(l[0][0]-87.3,l[0][1]-523.9)<2); v=next(l for l in m if math.hypot(l[0][0]-130.8,l[0][1]-322.1)<2 and math.hypot(l[-1][0]-24.2,l[-1][1]-726.1)<2); k=at(v,87.3,523.9)
+    C['水無ゲレンデAコース'][2][0]=F(v[:k+1]+u[1:]); links=[F(l) for l in m if l is not u and l is not v]+[F(v[k:]),F(a[j:])]
+    # 青木：やまびこAから場外へ出る道（奥志賀公園栄線）のうち、バックカントリーに出た人の出口として圧雪する所。終わりは、道が曲がるあたりの目安
+    g=max((W.loads(r['geometry']) for r in rows if '奥志賀公園栄線' in str(r['names'])),key=lambda g:g.length); l=LineString([xy(*c[:2]) for c in g.coords])
+    ao=['青木','',[[round(q,1) for c in O.substring(l,l.project(Point(2131,-1391.9)),l.project(Point(2004.8,-2054.5))).coords for q in c]]]
+    n=max(k for k,c in enumerate(courses) if 'やまびこ' in c[0])+1; courses.insert(n,ao); courses.insert(courses.index(C['ブナ林コース'])+1,yu); return courses,links,shut
+def refine(courses,shut,rows): # 毎日踏む所と、降った時や要請の時だけ踏む所を、圧雪している人に確かめて分けたところ。順番は変えない
+    C={c[0]:c for c in courses}; P=lambda l:list(zip(l[::2],l[1::2])); F=lambda q:[v for p in q for v in p]
+    at=lambda l,x,y:min(range(len(l)),key=lambda i:math.hypot(l[i][0]-x,l[i][1]-y)); add=lambda n,q:courses.insert(courses.index(C[n]),q)
+    R={r['id'][:8]:[tuple(round(v,1) for v in xy(*c[:2])) for c in W.loads(r['geometry']).coords] for r in rows if r['subtype']=='road'}
+    def cut(k,a,b): # 道の線のうち、a から b まで
+        l=R[k]; i,j=at(l,*a),at(l,*b); return l[i:j+1] if i<=j else l[j:i+1][::-1]
+    def part(k,a,b): # 道の線のうち、a から b にいちばん近い所まで
+        l=LineString(R[k]); return [(round(x,1),round(y,1)) for x,y in O.substring(l,l.project(Point(a)),l.project(Point(b))).coords]
+    add('湯の峰ゲレンデ',['湯の峰（閉鎖）','',shut])
+    # 水無Aは、中間駅へ上がる通路が毎日、斜面が降った時
+    a=P(C['水無ゲレンデAコース'][2][0]); k=at(a,87.3,523.9); C['水無ゲレンデAコース'][2][0]=F(a[k:]); add('水無ゲレンデAコース',['水無ゲレンデA（通路）','',[F(a[:k+1]+[(83,582.6)])]])
+    # ファミリーは、木の間の広い所（スノーパーク）ではなく、その東の道路のほうを通る
+    f=C['上ノ平ゲレンデファミリーレーン']; l=P(f[2][0]); f[2][0]=F(l[:at(l,1121.2,193.1)+1]+part('50cc79f4',(1138,438),(1046,571))+part('5940e6f4',(1046,571),(768,722))[1:])
+    return courses,[
+        ['中間駅〜パラダイスの道',[F(cut('0c31af8b',(83,582.6),(-113.1,1229))),F([(80,597),(72.3,605.5),(65.9,620.4),(59.5,636),(50.9,657.7),(40.3,682.3),(33.9,695),(26.4,705.7),(17.9,716.4),(13.6,726),(13.6,733.5)])]], # 2本目は、駅の建物への道。航空写真から読んだ
+        ['別荘地の道つけ',[F(cut('fec486ca',(244.8,1136.9),(327.7,1246.6))+cut('732cd808',(327.7,1246.6),(343.9,1248.4))[1:]+cut('889ebcdc',(343.9,1248.4),(361.9,1227.3))[1:]+cut('889ebcdc',(444.5,1189.4),(470.7,1210.9))+cut('5940e6f4',(470.7,1210.9),(489.1,1123.9))[1:]),F(cut('9d47509c',(327.7,1246.6),(337,1328.9))),F(cut('55b02f38',(577.3,1056.5),(716.9,1141.5)))]],
+        ['やまびこCD間の道',[F(cut('4aa8e65a',(1893.7,-990.2),(1313.4,-1105)))]], # 奥志賀公園栄線
+        ['やまびこBC間の道',[F(cut('4aa8e65a',(1843.2,-1271),(1892.7,-1009.8)))]],
+        ['やまびこへ上がる道',[F(part('4aa8e65a',(1130,-950),(1284,-1115.7)))]], # 同じ道の、Dコースの下から先
+        ['日影ゴンドラ乗り場の道',[F(cut('6cc645b0',(-1450.2,1234.4),(-1293.2,1247.4))+cut('4fe04aea',(-1293.2,1247.4),(-1354.7,1265.4))[1:])]]]
+rows=json.load(open('ov_segment.json')); courses,un,shut=renew(courses,un,rows); courses,ways=refine(courses,shut,rows) # ways:道のコース
+roads=summer_roads(rows,courses+[[k,'',L] for k,L in ways],un,area)
 allx=[v for c in courses for l in c[2] for v in l[::2]]; ally=[v for c in courses for l in c[2] for v in l[1::2]]
 print('extent',min(allx),max(allx),min(ally),max(ally),'area',min(area[::2]),max(area[::2]),min(area[1::2]),max(area[1::2]))
 print(len(courses),[c[0] for c in courses],len(un),len(lifts),len(pyl)//2)
-M=dict(terrain=T,lat0=LAT0,lon0=LON0,mx=round(MX,3),my=round(MY,3),x0=X0,x1=X1,y0=Y0,y1=Y1,area=area,courses=courses,links=un,lifts=lifts,pylons=pyl,contours=C,demN=135,dem=dem,roads=roads)
+M=dict(terrain=T,lat0=LAT0,lon0=LON0,mx=round(MX,3),my=round(MY,3),x0=X0,x1=X1,y0=Y0,y1=Y1,area=area,courses=courses,links=un,ways=ways,lifts=lifts,pylons=pyl,contours=C,demN=135,dem=dem,roads=roads)
 s_='// 地図データ。コース・リフト・支柱・夏道: © OpenStreetMap contributors (ODbL), Overture Maps 2026-12-16.0 経由。標高: SRTM (Terrain Tiles)\n// 座標は (lon0,lat0) を原点とする東向き x・北向き y のメートル\nwindow.MAP={\n'+',\n'.join(f'{k}:{json.dumps(v,ensure_ascii=False,separators=(",",":"))}' for k,v in M.items())+'\n};\n'
 open('map-data.js','w').write(s_); print(len(s_)//1024,'KB')
