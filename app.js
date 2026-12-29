@@ -243,11 +243,21 @@ function startGPS(){stopGPS();if(!navigator.geolocation){geoErr='none';hud();ret
 function stopGPS(){if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null}
 async function keepAwake(){try{if(navigator.wakeLock&&document.visibilityState==='visible'&&(!lock||lock.released))lock=await navigator.wakeLock.request('screen')}catch(e){lock=null}}
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'){dirty=true;if(ar?.stream&&!ar.stream.active)openCam();if(shift&&!shift.demo){keepAwake();startGPS()}}
+  if(document.visibilityState==='visible'){dirty=true;if(ar?.stream&&!ar.stream.active)openCam();outAt=0;if(shift&&!shift.demo){keepAwake();startGPS()}}
   else keepLast();
 });
 function keepLast(){if(!shift||shift.demo)return;if(cur&&cur.p.length>3)db.putChunk(cur);if(tail)shift.tail=tail;else delete shift.tail;saveShift();saveZ()} // 隠れている間に閉じられても、続きから始められるようにする
 addEventListener('pagehide',keepLast);
+
+/* ---------- SnowSatの公式画面を開く ---------- */
+// ログインは、開いた画面で本人が行う。IDやパスワードは、このアプリでは扱わない
+let outAt=0;
+for(const a of document.querySelectorAll('.out'))a.onclick=e=>{const no=m=>{e.preventDefault();toast(m)};
+  if(shift&&!shift.demo&&gps?.v>.8&&Date.now()-gps.t<6000)return no('走行中です。止まってから開いてください。'); // 開いている間は、走った所を記録できない
+  if(navigator.onLine===false)return no('圏外です。電波のある所で開いてください。');
+  keepLast();outAt=Date.now()};
+const comeBack=()=>{if(!outAt||document.visibilityState!=='visible'||Date.now()-outAt<1500)return;outAt=0;if(shift&&!shift.demo){keepAwake();startGPS()}}; // 画面が切り替わったことが知らされなくても、戻って最初に触ったときに、測位を始め直す
+addEventListener('focus',comeBack);addEventListener('pointerdown',comeBack,true);
 
 /* ---------- 危険箇所への接近 ---------- */
 let ac=null,beepAt=0,alH=0;
@@ -630,7 +640,7 @@ function idleHud(){
   if(!$('igo').dataset.sure)T('igo',k==='start'?(done?(set.auto?'圧雪を始める':'作業へ進む'):set.auto?'アイドルを終えて圧雪へ':'アイドルを終えて作業へ'):k==='end'?'エンジンを止めた':shift.we?'日報を作る':'エンジンスタート');
   $('igo').classList.toggle('pri',done||k==='off');
   if(!$('iback').dataset.sure)T('iback',k==='start'?'エンジンを止める':k==='end'?'作業に戻る':shift.we?'エンジンをかけ直す':'作業を終えて日報を作る');
-  $('idemo').hidden=!shift.demo;const H=$('ibar').offsetHeight;if(H!==ih&&!$('ibar').hidden){ih=H;resize()}
+  $('idemo').hidden=!shift.demo;$('isnow').hidden=!!shift.demo;const H=$('ibar').offsetHeight;if(H!==ih&&!$('ibar').hidden){ih=H;resize()}
 }
 function sureBtn(b,msg,f){ // 途中でやめる操作は、二度押しで確かめる
   if(b.dataset.sure){clearTimeout(+b.dataset.sure);delete b.dataset.sure;f();return}
