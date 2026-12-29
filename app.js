@@ -607,9 +607,22 @@ function goEnd(){ // 作業を終えて、終業のアイドルへ
   aim=null;setGroom(false);if(shift.idle)endIdle();shift.we??=running()?Date.now():eng().off;
   if(running())shift.idle={k:'end',t:Date.now(),d:mach.idle};saveShift();closeSheet();layout();if(!running())closeForm();
 }
+/* まちがえて始動したとき */
+const oops=()=>!!shift&&!shift.demo&&shift.eng.length<2&&!shift.fuel.length&&!shift.memo&&!shift.rec&&dist+trav<200&&!Object.values(shift.stat).includes(2); // 仕事の記録がまだないときだけ、取り消せるようにする
+function homeSheet(){
+  const e=eng(),m=Date.now()-e.on;
+  sheet('はじめに戻る',`<p>まちがえてエンジンスタートを押したときに使います。${hm(e.on)} の始動とアイドルの記録を消すので、日報には残りません。</p>${m>36e5?`<p class="err">始動から${span(m)}たっています。本当に作業していたときは、消さずに日報を作ってください。</p>`:''}<button class="pri wide" data-a="home">始動を取り消して戻る</button><button class="wide" data-a="stay">このまま続ける</button>`,{short:true});
+  act=a=>{closeSheet();if(a==='home'&&oops())goHome()};
+}
+function goHome(){
+  const s=shift,on=groom,z=[...zlog];aim=null;setGroom(false);closeChunk();const L=chunks,n=seq;
+  for(const k of L)db.delChunk(k.id);db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave();
+  toast('はじめの画面に戻りました。始動の記録は消しました',()=>{ // 戻したのがまちがいなら、続きから始める
+    if(shift)return;closeSheet();shift=s;chunks=L;seq=n;zlog=z;zs=0;recover();saveShift();db.putChunks(L);layout();whole();goLive();if(on)setGroom(true)});
+}
 function offSheet(){ // 走行中の画面からのシャットダウン
-  sheet('シャットダウン',`<p>${groom?'圧雪の記録も一緒に止めます。':''}押した時刻が日報に残ります。</p><button class="pri wide act" data-a="idle">終業のアイドルを始める<small>${mach.idle}分を数えて、止める時刻を知らせます</small></button><button class="wide act" data-a="off">いまエンジンを止める<small>休憩や給油で止めるとき</small></button>`,{short:true});
-  act=a=>{const was=groom,e=eng(),we=shift.we;
+  sheet('シャットダウン',`<p>${groom?'圧雪の記録も一緒に止めます。':''}押した時刻が日報に残ります。</p><button class="pri wide act" data-a="idle">終業のアイドルを始める<small>${mach.idle}分を数えて、止める時刻を知らせます</small></button><button class="wide act" data-a="off">いまエンジンを止める<small>休憩や給油で止めるとき</small></button>${oops()?'<button class="wide act" data-a="home">まちがえて始めた<small>始動を取り消して、はじめの画面に戻ります</small></button>':''}`,{short:true});
+  act=a=>{if(a==='home'){homeSheet();return}const was=groom,e=eng(),we=shift.we;
     if(a==='idle')goEnd();else{closeSheet();engineOff()}
     const s=shift,i=s.idle;toast(a==='idle'?'終業のアイドルを始めました':`${hm(e.off)} 停止を記録しました`,()=>{ // 押し間違いは、止める前の状態に戻す
       if(shift!==s||eng()!==e||s.idle!==i)return;s.idle=null;delete e.off;delete s.was;if(we)s.we=we;else delete s.we;closeSheet();saveShift();layout();if(veh)setFollow(true);if(was)setGroom(true)})};
@@ -642,7 +655,7 @@ function idleHud(){
   if(!$('igo').dataset.sure)T('igo',k==='start'?(done?(set.auto?'圧雪を始める':'作業へ進む'):set.auto?'アイドルを終えて圧雪へ':'アイドルを終えて作業へ'):k==='end'?'エンジンを止めた':shift.we?'日報を作る':'エンジンスタート');
   $('igo').classList.toggle('pri',done||k==='off');
   if(!$('iback').dataset.sure)T('iback',k==='start'?'エンジンを止める':k==='end'?'作業に戻る':shift.we?'エンジンをかけ直す':'作業を終えて日報を作る');
-  $('idemo').hidden=!shift.demo;$('isnow').hidden=!!shift.demo;const H=$('ibar').offsetHeight;if(H!==ih&&!$('ibar').hidden){ih=H;resize()}
+  $('ihome').hidden=!oops();$('idemo').hidden=!shift.demo;$('isnow').hidden=!!shift.demo;const H=$('ibar').offsetHeight;if(H!==ih&&!$('ibar').hidden){ih=H;resize()}
 }
 function sureBtn(b,msg,f){ // 途中でやめる操作は、二度押しで確かめる
   if(b.dataset.sure){clearTimeout(+b.dataset.sure);delete b.dataset.sure;f();return}
@@ -656,7 +669,7 @@ $('iback').onclick=e=>{unlock();const k=parked(),b=e.currentTarget;
   else if(k==='end'){const on=shift.was;delete shift.we;delete shift.was;shift.idle=null;saveShift();layout();if(veh)setFollow(true);if(on)startGroom('圧雪の続きを始めました')}
   else if(shift.we)engineOn();else{shift.we=eng().off;saveShift();layout();closeForm()}};
 $('ibar').addEventListener('pointerdown',()=>{if(shift?.idle&&!idleLeft())shift.idle.ok=true});
-$('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=$('smach').onclick=()=>{tab='mach';menu()};
+$('ihome').onclick=()=>homeSheet();$('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=$('smach').onclick=()=>{tab='mach';menu()};
 setInterval(()=>{
   const i=shift?.idle,end=i&&i.t+i.d*6e4;
   if(i&&!idleLeft()&&i.k==='start'&&set.auto&&inow()-end<108e5){bell=Date.now();ring();toWork(end)} // 3時間より長くたってから開いたときは、ひとりでには始めない
@@ -880,7 +893,7 @@ function whole(){fit([-2300,-1850,2300,2350],14)}
 function begin(){
   unlock();autoPlan();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();saveShift();
   layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
-  const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift!==s||chunks.length>1)return;chunks.forEach(k=>db.delChunk(k.id));db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave()});
+  const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift===s&&oops())goHome()});
 }
 function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=zg=null;zlog=[];zs=0;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
 function goLive(){startGPS();keepAwake();const w=setInterval(()=>{if(!shift||shift.demo)clearInterval(w);else if(veh){clearInterval(w);setFollow(true)}},300)}
