@@ -53,8 +53,9 @@ let radio=[];     // 無線番号 {no,name,g:班やパトロール・会社,memo
 let areas={};     // 登録した圧雪範囲 {コースの名前か 'a…':{name,poly:[x,y,…],t}} と夏道 {'r…':{name,lines:[[x,y,…],…],t}}
 let trav=0;       // 圧雪せずに走った距離
 let ar=null,aim=null;    // カメラ画面／方向を示しているピンやタスクの id
-let edit=null,past=null,pick=null; // 範囲を描いている間／過去の走行を見ている間／走った線を選んでいる間の状態
-const still=()=>edit||past||pick; // 地図を自車に合わせて動かさない画面
+let edit=null,past=null,pick=null,deep=null; // 範囲を描いている間／過去の走行を見ている間／走った線を選んでいる間／SnowSatの積雪を見ている間の状態
+let snow={th:50,to:{},L:[]}; // SnowSatの積雪 th:信頼指数がこれより低い所は、はっきりしないとする　to:{スロープ:コース}（選び直したものだけ）　L:読み込んだ日 [{t,nt:時刻なし,r:行}]（新しい順）
+const still=()=>edit||past||pick||deep; // 地図を自車に合わせて動かさない画面
 const saveKV=(k,v)=>{if(!shift?.demo)db.set(k,v)};
 const saveShift=()=>{if(shift&&!shift.demo)db.set('shift',shift)};
 
@@ -277,10 +278,10 @@ function checkPins(){
 }
 
 /* ---------- 昼と夜の表示 ---------- */
-const PAL={ // z:雪面が下がった所から上がった所まで7段階
-  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
+const PAL={ // z:雪面が下がった所から上がった所まで7段階　n:積雪の少ない所から多い所まで5段階　nq:はっきりしない所の点線
+  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'rgba(150,186,214,.75)',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#9fb4c6',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],n:['#2c6a93','#4290c1','#6fb4de','#a6d3ee','#e4f3fb'],nq:'rgba(196,210,224,.62)',photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
   // 夜は青い光を使わず、面を暗くする。索道の線と支柱は、暗い地図でも見えるように明るい線で描く
-  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
+  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'rgba(134,104,74,.6)',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#d69a5c',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],n:['#64421f','#835a2e','#a2733f','#c08d54','#dfa96d'],nq:'rgba(184,144,106,.62)',photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
 let K=PAL.day,night=false;
 const LAT=36.9235*Math.PI/180,LON=138.4466; // 野沢温泉。日の出と日の入りの計算に使う
 function sunAlt(t){ // 太陽の高さ（度）
@@ -293,7 +294,7 @@ const DIM=[0,.18,.34,.5,.64]; // 夜の明るさ 5 段階。黒い幕を重ね�
 function applyMode(){
   const n=set.mode==='night'||(set.mode!=='day'&&sunAlt(Date.now())<-3);
   document.documentElement.style.setProperty('--dim',n?DIM[5-set.lum]:0);if(n===night&&document.documentElement.dataset.m)return;
-  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();
+  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();if(deep)snowHud();
 }
 const lightFields=()=>{const[u,d]=sunTimes();return`<div class="seg">${[['auto','自動'],['day','標準'],['night','夜']].map(([k,n])=>`<button data-a="mode" data-v="${k}" aria-pressed="${set.mode===k}">${n}</button>`).join('')}</div><p>${set.mode==='auto'?`日の入りのあと暗くなると「夜」に、朝明るくなると「標準」に変わります。今日の日の出は ${hm(u)}、日の入りは ${hm(d)} です。`:set.mode==='night'?'いつも夜の表示にします。':'いつも標準の表示にします。'}</p>
   <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>
@@ -344,7 +345,7 @@ function reliefOf(p){ // 地形の陰影を、配色に合わせて染める
   for(const[op,col]of[['color',p.tint],['multiply',p.mul]]){x.globalCompositeOperation=op;x.fillStyle=col;x.fillRect(0,0,c.width,c.height)}relief.p=p;return relief.c=c;
 }
 const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),areaP=pathOf([M.area]),linkP=pathOf(M.links),roadP=pathOf(M.roads),liftP=pathOf(M.lifts.map(l=>l[2]));
-const foot=()=>['ebar','pbar','zbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
+const foot=()=>['ebar','pbar','zbar','nbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
 function resize(){
   vw=innerWidth;vh=innerHeight;dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
   const F=foot(),T=$('top').hidden?0:$('top').offsetHeight,B=F.offsetHeight;
@@ -384,16 +385,16 @@ function render(){
   c.strokeStyle=K.link;c.lineWidth=Math.max(10,3*u);c.stroke(linkP);
   if(cam.s>=.3&&!pick?.map){c.strokeStyle=K.road0;c.lineWidth=1.3*u;c.stroke(roadP)} // 夏の地図にある道は、寄ったときだけ細く出す
   const mine=new Set(tasks.filter(t=>t.type==='course'&&!t.done).map(t=>t.c));
-  for(const k of C){const st=cstat(k),w=Math.max(cwid(k),4*u);c.lineWidth=w;const duty=mine.has(k.key)&&!past;
+  if(deep)drawDeep(c,u);else for(const k of C){const st=cstat(k),w=Math.max(cwid(k),4*u);c.lineWidth=w;const duty=mine.has(k.key)&&!past;
     if(k.road){c.lineWidth=w+2.4*u;c.strokeStyle=K.halo;c.stroke(k.path);c.lineWidth=w;c.strokeStyle=st===2?X.done:st===1?X.doing:K.road;c.stroke(k.path)}
     else if(k.poly){c.fillStyle=st===3?K.skipF:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path);c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:K.poly;c.stroke(k.path);continue}
     else if(st===3){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.path);c.setLineDash([]);continue}
     else{c.strokeStyle=st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path)}
     if(duty){c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])}}
   const hit=k=>k.bb[0]<V[2]&&k.bb[2]>V[0]&&k.bb[1]<V[3]&&k.bb[3]>V[1];
-  if(ghost&&!past&&!pick)for(const k of ghost)if(k.g!==0&&hit(k)){k.path??=pathOf([k.p]);c.lineCap='butt';c.lineWidth=k.w;c.strokeStyle=K.ghost;c.stroke(k.path)}
+  if(ghost&&!past&&!pick&&!deep)for(const k of ghost)if(k.g!==0&&hit(k)){k.path??=pathOf([k.p]);c.lineCap='butt';c.lineWidth=k.w;c.strokeStyle=K.ghost;c.stroke(k.path)}
   if(past?.z?.R)drawZ(c);else if(past){for(const k of past.ch){k.n=upTo(k,past.T);if(k.n>1&&hit(k))track(c,k.n*2===k.p.length?k:{g:k.g,w:k.w,p:k.p.slice(0,k.n*2)})}}
-  else for(const k of pick?.ch||chunks)if(k.p.length>3&&hit(k))track(c,k);
+  else if(!deep)for(const k of pick?.ch||chunks)if(k.p.length>3&&hit(k))track(c,k);
   c.lineCap='round';c.strokeStyle=X.lift;c.lineWidth=1.6*u;c.stroke(liftP);
   if(cam.s>.35){c.fillStyle=K.dark;c.strokeStyle=K.pyl;c.lineWidth=1.2*u;const q=Math.max(1.2,3.2*u);for(let i=0;i<M.pylons.length;i+=2){c.beginPath();c.rect(M.pylons[i]-q,M.pylons[i+1]-q,2*q,2*q);c.fill();c.stroke()}}
   stale=false;
@@ -403,7 +404,7 @@ function track(c,k){
   k.path??=pathOf([k.p]);const u=1/bc.s;c.lineCap=c.lineJoin='round';c.lineWidth=1.8*u;c.strokeStyle=K.trav;c.setLineDash([2*u,5*u]);c.stroke(k.path);c.setLineDash([]);
 }
 function drawLive(k){ // 作り直さずに、伸びた分だけ描き足す
-  if(!bc||stale||past||pick?.ch)return;const i=Math.max(0,k.p.length-6);bg.save();track(bg,{w:k.w,g:k.g,p:k.p.slice(i)});bg.restore();dirty=true;
+  if(!bc||stale||past||deep||pick?.ch)return;const i=Math.max(0,k.p.length-6);bg.save();track(bg,{w:k.w,g:k.g,p:k.p.slice(i)});bg.restore();dirty=true;
 }
 function frame(){
   const s=cam.s/bc.s;g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle=K.bg;g.fillRect(0,0,vw,vh);
@@ -414,22 +415,22 @@ function frame(){
     g.lineWidth=4;g.strokeStyle=K.halo;g.strokeText(t,x,y);g.fillStyle=col;g.fillText(t,x,y)};
   g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
   const F='-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif';
-  if(edit)drawEdit();if(pick)drawPick();else if(shift?.rec&&!past)drawRec();
+  if(edit)drawEdit();if(pick)drawPick();else if(shift?.rec&&!past&&!deep)drawRec();
   if(gapQ&&shift&&!still()){g.beginPath();trace(gapQ.p);g.setLineDash([9,7]);for(const[w,c]of[[7,K.halo],[3.4,K.warn]]){g.lineWidth=w;g.strokeStyle=c;g.stroke()}g.setLineDash([])}
   if(veh&&shift&&!past){const q=toScr(veh.dx,veh.dy);used.push([q[0]-46,q[1]-46,q[0]+46,q[1]+46])}
-  const PP=past?past.z?[]:past.s.pins:pins;used.push([0,free[3]-40,250,free[3]]);
+  const PP=past?past.z?[]:past.s.pins:deep?[]:pins;used.push([0,free[3]-40,250,free[3]]);
   for(const p of PP){const q=toScr(p.x,p.y);used.push([q[0]-19,q[1]-46,q[0]+19,q[1]])}
-  for(const l of labels){if(l.c?follow&&!still()&&l.c.i===here||l.c.road&&cam.s<.3:cam.s<.22)continue;const q=toScr(l.x,l.y);if(q[1]<free[1]||q[1]>free[3])continue;
+  if(deep)deepLabels(put,F);else for(const l of labels){if(l.c?follow&&!still()&&l.c.i===here||l.c.road&&cam.s<.3:cam.s<.22)continue;const q=toScr(l.x,l.y);if(q[1]<free[1]||q[1]>free[3])continue;
     if(l.c){let t=cam.s<.16?sname(l.c):cname(l.c);const z=past?.z?.T?.get(l.c.key);put((!past&&cstat(l.c)===2?'✓ ':'')+t+(z?`　${cmt(r5(z.d))} cm`:''),q[0],q[1],`600 ${cam.s<.16?13:15}px ${F}`,K.txt,!!z)}
     else put(l.t,q[0],q[1],`500 13px ${F}`,K.txt2)}
   const V=past?!past.z&&past.at&&{...past.at,car:pastCar()}:veh&&shift?{x:veh.dx,y:veh.dy,h:veh.dh,on:groom,acc:gps?.acc,ok:gps&&(shift.demo||Date.now()-gps.t<10000)}:null;
   if(V)drawVeh(V,true);
-  if(!past)for(const t of tasks)if(t.x!=null&&!t.done)flag(t);
+  if(!past&&!deep)for(const t of tasks)if(t.x!=null&&!t.done)flag(t);
   for(const p of PP){const q=toScr(p.x,p.y);if(q[0]<-40||q[0]>vw+40||q[1]<-40||q[1]>vh+40)continue;const R=KINDS[p.k][2];
     if(R){g.beginPath();g.arc(q[0],q[1],R*cam.s,0,7);g.fillStyle=K.warnF;g.fill();g.setLineDash([8,6]);g.lineWidth=2;g.strokeStyle=K.warn;g.stroke();g.setLineDash([])}
     if(p.k==='mark'&&p.note){g.textAlign='center';put(p.note,q[0],q[1]+12,`700 14px ${F}`,K.txt,true)}
     g.save();g.translate(q[0],q[1]);g.fillStyle=p.k==='mark'?K.mark:K.warn;g.strokeStyle=K.onW;g.lineWidth=2.5;g.beginPath();g.moveTo(0,0);g.lineTo(-8,-12);g.lineTo(-17,-12);g.lineTo(-17,-44);g.lineTo(17,-44);g.lineTo(17,-12);g.lineTo(8,-12);g.closePath();g.fill();g.stroke();g.fillStyle=K.onW;g.font=`800 19px ${F}`;g.fillText(KINDS[p.k][0],0,-27);g.restore()}
-  if(V&&!past){const t=aimed();if(t){const q=toScr(t.x,t.y),w=toScr(V.x,V.y);g.save();g.setLineDash([10,8]);g.lineCap='round';for(const[c,l]of[[K.halo,6],[K.mark,3]]){g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(...w);g.lineTo(...q);g.stroke()}g.restore()}}
+  if(V&&!past&&!deep){const t=aimed();if(t){const q=toScr(t.x,t.y),w=toScr(V.x,V.y);g.save();g.setLineDash([10,8]);g.lineCap='round';for(const[c,l]of[[K.halo,6],[K.mark,3]]){g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(...w);g.lineTo(...q);g.stroke()}g.restore()}}
   if(V)drawVeh(V);
   // 縮尺
   const u=[10,20,50,100,200,500,1000].find(v=>v*cam.s>56)||1000,L=u*cam.s,sx=14+parseFloat(getComputedStyle(foot()).paddingLeft||0)-10,sy=free[3]-16;
@@ -485,7 +486,7 @@ const pt=new Map();let hold=0,moved=false,start0=null,pinch=null;
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);
   if(pt.size===1){moved=false;start0=[e.clientX,e.clientY];clearTimeout(hold);
     if(edit){edit.grab=grabAt(e.clientX,e.clientY);return}
-    if(past||pick)return;hold=setTimeout(()=>{if(pt.size===1&&!moved&&shift){moved=true;const[x,y]=toMap(...start0);openPins(x,y,true)}},650)}
+    if(past||pick||deep)return;hold=setTimeout(()=>{if(pt.size===1&&!moved&&shift){moved=true;const[x,y]=toMap(...start0);openPins(x,y,true)}},650)}
   else{clearTimeout(hold);moved=true;const[a,b]=[...pt.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),s:cam.s};busy=true}});
 cv.addEventListener('pointermove',e=>{const o=pt.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY];
   if(pt.size===1){if(!moved&&Math.hypot(n[0]-start0[0],n[1]-start0[1])<9)return;if(!moved){moved=true;clearTimeout(hold);if(edit?.grab>=0)keepEdit();else if(!still())setFollow(false)}
@@ -495,7 +496,7 @@ cv.addEventListener('pointermove',e=>{const o=pt.get(e.pointerId);if(!o)return;c
     const a=toMap(...m0);cam.s=clamp(pinch.s*Math.hypot(r[0][0]-r[1][0],r[0][1]-r[1][1])/pinch.d,.05,9);if(!follow||still()){const b=toMap(...m1);cam.x+=a[0]-b[0];cam.y+=a[1]-b[1]}dirty=true}});
 const up=e=>{if(!pt.delete(e.pointerId))return;clearTimeout(hold);if(pt.size<2){pinch=null;busy=false;dirty=true}
   if(edit){const gr=edit.grab;edit.grab=-1;if(e.type==='pointerup'&&!moved&&!pt.size&&!(gr>=0)){keepEdit();edit.poly.push(...toMap(e.clientX,e.clientY));editHud()}return}
-  if(past)return;
+  if(past)return;if(deep){if(e.type==='pointerup'&&!moved&&!pt.size)tapDeep(e.clientX,e.clientY);return}
   if(pick){if(e.type==='pointerup'&&!moved&&!pt.size)tapLine(e.clientX,e.clientY);return}
   if(e.type==='pointerup'&&!moved&&!pt.size){const h=pins.find(p=>{const q=toScr(p.x,p.y);return Math.abs(q[0]-e.clientX)<24&&e.clientY>q[1]-50&&e.clientY<q[1]+10});if(h){openPin(h);return}const f=tasks.find(t=>{if(t.x==null||t.done)return false;const q=toScr(t.x,t.y);return Math.abs(q[0]-e.clientX)<24&&e.clientY>q[1]-48&&e.clientY<q[1]+10});if(f)openTask(f)}};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -872,7 +873,7 @@ function machTab(keep){
 
 /* ---------- 作業の開始と終了 ---------- */
 function layout(){
-  const m=still()||ar,p=!m&&parked();$('top').hidden=$('bar').hidden=$('quick').hidden=$('power').hidden=!shift||!!m||!!p;$('ibar').hidden=!p;$('start').hidden=!!shift||!!m;$('ebar').hidden=!edit;$('pbar').hidden=!past||!!past.z;$('zbar').hidden=!past?.z;$('lbar').hidden=!pick;$('abar').hidden=$('ar').hidden=!ar;$('tools').hidden=!shift&&!m||!!ar||!!p;$('notice').style.display=m?'none':'';
+  const m=still()||ar,p=!m&&parked();$('top').hidden=$('bar').hidden=$('quick').hidden=$('power').hidden=!shift||!!m||!!p;$('ibar').hidden=!p;$('start').hidden=!!shift||!!m;$('ebar').hidden=!edit;$('pbar').hidden=!past||!!past.z;$('zbar').hidden=!past?.z;$('nbar').hidden=!deep;$('lbar').hidden=!pick;$('abar').hidden=$('ar').hidden=!ar;$('tools').hidden=!shift&&!m||!!ar||!!p;$('notice').style.display=m?'none':'';
   if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize()}
 function whole(){fit([-2300,-1850,2300,2350],14)}
 function begin(){
@@ -946,7 +947,7 @@ const stepper=(a,v,u)=>`<div class="step"><button data-a="${a}" data-v="-1" aria
 function courseTab(keep){
   const n=[0,0,0,0];C.forEach(c=>n[cstat(c)]++);const left=n[0]+n[1],show=C.filter(c=>filt===0||(filt===1?cstat(c)<2:filt===2?cstat(c)===2:!!c.poly||!!c.road)),reg=C.filter(c=>c.poly||c.road).length;
   const F=shift?[[0,`すべて ${C.length}`],[1,`残り ${left}`],[2,`完了 ${n[2]}`],[3,`登録 ${reg}`]]:[[0,`すべて ${C.length}`],[3,`登録済み ${reg}`]];
-  sheet(shift?`残り ${left} コース`:'コースと圧雪範囲',`<div class="two"><button data-a="area">圧雪範囲を登録</button><button data-a="road">夏道を登録</button></div><div class="seg">${F.map(([i,t])=>`<button data-a="filt" data-v="${i}" aria-pressed="${filt===i}">${t}</button>`).join('')}</div>
+  sheet(shift?`残り ${left} コース`:'コースと圧雪範囲',`<div class="two"><button data-a="area">圧雪範囲を登録</button><button data-a="road">夏道を登録</button></div><button class="wide" data-a="snow">SnowSatの積雪<small>${snow.L[0]?`${when1(snow.L[0])} の分まで`:'CSVを読み込んで、一覧と地図で見る'}</small></button><div class="seg">${F.map(([i,t])=>`<button data-a="filt" data-v="${i}" aria-pressed="${filt===i}">${t}</button>`).join('')}</div>
   <ul class="list">${show.map(c=>{const s=cstat(c),o=openC===c.i,H=o?hist.filter(h=>h.cov?.[c.key]).slice(0,5):[];return`<li><button class="row" data-a="open" data-v="${c.i}" aria-expanded="${o}"><span>${esc(cname(c))}</span><span class="st s${shift||s===3?s:c.poly?2:0}">${c.road&&(s===3||!shift)?'夏道':shift||s===3?STAT[s]:c.poly?'範囲を登録済み':'範囲は未登録'}</span>${s===3||!shift?'':`<span class="meter"><i><b style="width:${pct(c)}%"></b></i>${pct(c)}%</span>`}</button>
   ${o?`<div class="det">${shift?`<div class="seg">${STAT.map((t,i)=>`<button data-a="stat" data-v="${i}" aria-pressed="${i===s}">${c.road&&i===3?'通るだけ':t}</button>`).join('')}</div>`:''}
   ${c.poly?`<div class="fld"><span>登録した範囲<small>％はこの範囲で計算します</small></span><strong>${ha(polyArea(c.poly))} ha</strong></div><div class="two"><button data-a="area" data-v="${c.i}">範囲を直す・作り直す</button><button class="danger" data-a="unarea">範囲の登録を消す</button></div>`
@@ -954,6 +955,7 @@ function courseTab(keep){
   :`<div class="fld"><span>コースの幅<small>範囲を登録するまでの仮の幅です</small></span>${stepper('cw',cwid(c),'m')}</div><button data-a="area" data-v="${c.i}">圧雪範囲を登録</button>`}
   ${H.length?`<div><span>過去の圧雪</span><ul class="mini">${H.map(h=>`<li><button data-a="past" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${h.cov[c.key]}%</b></button></li>`).join('')}</ul></div>`:''}
   ${(Z=>Z.length?`<div><span>雪面の高さ（前の日との差の目安）</span><ul class="mini">${Z.map(h=>{const[d,e]=h.z[c.key];return`<li><button data-a="hz" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${cmt(r5(d))} cm</b><small>${zword(d,e)}</small></button></li>`}).join('')}</ul></div>`:'')(o?hist.filter(h=>h.z?.[c.key]).slice(0,5):[])}
+  ${(Z=>Z.length?`<div><span>SnowSatの積雪（コース全体の平均）</span><ul class="mini">${Z.map(([i,q])=>`<li><button data-a="sn" data-v="${i}">${md(snow.L[i].t)}<b>${q.ok?cmOf(q.d):'はっきりしない'}</b>${q.dk?`<small>前より ${cmd(q.dd)}</small>`:''}</button></li>`).join('')}</ul></div>`:'')(o?snowOn(c):[])}
   <label for="rename">名前</label><input type="text" id="rename" maxlength="30" value="${esc(cname(c))}">
   <button data-a="goto">地図で見る</button></div>`:''}</li>`}).join('')||'<li><p style="padding:18px 0">あてはまるコースはありません。</p></li>'}</ul>`,{tabs:true,keep});
   const c=C[openC];if($('rename'))$('rename').onchange=e=>{const v=e.target.value.trim();(cp[c.key]??={}).name=v&&v!==c.name?v:undefined;saveKV('cp',cp);menu(true);hud()};
@@ -965,7 +967,7 @@ function courseTab(keep){
     if(a==='cw'){(cp[c.key]??={}).w=c.road?clamp(cwid(c)+ +v,3,20):clamp(cwid(c)+5*v,5,150);saveKV('cp',cp);layoutCourses();menu(true);hud()}
     if(a==='area')areaSheet(v==null?null:C[v]);if(a==='road')areaSheet(null,true);
     if(a==='unarea'){if(!sure){sure=true;b.textContent='もう一度押すと消えます';return}const k=c.key,o=areas[k];delete areas[k];saveKV('areas',areas);if(c.own){tasks=tasks.filter(t=>t.c!==k);saveKV('tasks',tasks)}openC=null;buildC();menu(true);hud()}
-    if(a==='past')openPast(+v,c);if(a==='hz')openPast(+v,c).then(()=>{if(past)openZ(c)});
+    if(a==='snow')openSnow();if(a==='sn')openSnow(+v,c);if(a==='past')openPast(+v,c);if(a==='hz')openPast(+v,c).then(()=>{if(past)openZ(c)});
     if(a==='goto'){closeSheet();setFollow(false);fit(boundsOf(c),50)}
   };
 }
@@ -1348,7 +1350,7 @@ function drawEdit(){
   g.beginPath();Q.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));if(Q.length>2){g.closePath();g.fillStyle=K.editF;g.fill()}g.lineJoin='round';g.strokeStyle=K.onS;g.lineWidth=6;g.stroke();g.strokeStyle=K.txt;g.lineWidth=3;g.stroke();
   const r=Q.length>60?4:Q.length>24?6:9;Q.forEach((q,i)=>{g.beginPath();g.arc(q[0],q[1],r,0,7);g.fillStyle=i===Q.length-1?K.red:K.txt;g.fill();g.lineWidth=2;g.strokeStyle=K.onS;g.stroke()});
 }
-function closeMap(){edit=past=pick=null;cam.rot=0;layout();if(shift&&!parked()&&veh)setFollow(true);else whole()} // 地図だけの画面から戻る
+function closeMap(){edit=past=pick=deep=null;cam.rot=0;layout();if(shift&&!parked()&&veh)setFollow(true);else whole()} // 地図だけの画面から戻る
 $('eundo').onclick=()=>{edit.poly=edit.undo.pop()||[];editHud()};
 $('eclear').onclick=()=>{keepEdit();edit.poly=[];edit.draft=false;editHud()};
 $('eline').onclick=()=>openPick(edit.c);
@@ -1726,6 +1728,99 @@ function drawZ(c){ // 升目を1画素にした絵を作り、引き伸ばして
   c.save();c.scale(1,-1);c.imageSmoothingEnabled=true;c.drawImage(z.cv,z.b[0],-z.b[1]-z.b[3],z.b[2],z.b[3]);c.restore();
 }
 
+/* ---------- SnowSatの積雪 ---------- */
+// 本人がSnowSatの画面から保存したCSVを、端末の中で読む（計算は snow.js）。中身はこのiPhoneの中だけに残し、控えのファイルにも入れない
+const SN=window.SNOW,saveSnow=()=>saveKV('snow',snow),when1=e=>md(e.t)+(e.nt?'':hm(e.t)),cmd=v=>`${Math.round(v)?cmt(Math.round(v)):'±0'} cm`,cmOf=v=>`${Math.round(v)<0?'−':''}${Math.abs(Math.round(v))} cm`;
+const spot=n=>{const k=own(snow.to,n)?snow.to[n]:SN.guess(n);return k?C.find(c=>c.key===k)||null:null}; // スロープを出す、地図のコース
+function snowOf(i){ // i 番目の日の、コースごとの積雪と差
+  const T=new Map();for(const q of SN.rows(snow.L,i,snow.th)){const c=spot(q.n);if(c)T.set(c.key,[...(T.get(c.key)||[]),q])}
+  for(const[k,Q]of T){const j=SN.join(Q);if(j)T.set(k,j);else T.delete(k)}return T;
+}
+const snowOn=c=>{const o=[];for(let i=0;i<Math.min(60,snow.L.length)&&o.length<5;i++){const q=snowOf(i).get(c.key);if(q)o.push([i,q])}return o}; // 1つのコースの、新しい5日分
+const NB=[20,40,70,120],DB=[3,10,30],nstep=v=>NB.filter(b=>v>=b).length,dstep=v=>Math.sign(v)*DB.filter(b=>Math.abs(v)>=b).length; // 色の境目(cm)
+const deepAt=k=>{const q=deep.T.get(k.key);return!q||(deep.m==='c'&&q.dd===null)?null:deep.m==='d'?{v:q.d,ok:q.ok,col:K.n[nstep(q.d)]}:{v:q.dd,ok:q.dk,col:K.z[dstep(q.dd)+3]}};
+function openSnow(i=0,c){
+  if(!snow.L.length){snowSheet();return}
+  closeSheet();edit=past=pick=null;deep={i:clamp(i,0,snow.L.length-1),m:deep?.m||'d',fold:!!deep?.fold};cam.rot=0;setFollow(false);snowHud();layout();snowFit(c);
+}
+function snowFit(c){const b=[1e9,1e9,-1e9,-1e9];if(c)deep.sel=c.key;for(const k of c?[c]:C.filter(k=>deep.T.has(k.key))){const q=boundsOf(k);grow(b,q[0],q[1]);grow(b,q[2],q[3])}if(b[0]<b[2])fit([b[0]-20,b[1]-20,b[2]+20,b[3]+20],c?46:22);else whole();dirty=true}
+function snowHud(){
+  const e=snow.L[deep.i],m=deep.m,ok=q=>m==='d'?q.ok:q.dk,R=SN.rows(snow.L,deep.i,snow.th).sort((a,b)=>ok(b)-ok(a)||(m==='c'?!!b.p-!!a.p:0)||SN.byNum(a,b)),D=[...new Set(R.filter(q=>q.p).map(q=>q.p.e))],none=m==='c'&&!D.length;
+  deep.T=snowOf(deep.i);$('nday').textContent=when1(e);$('nsub').textContent=shift?.demo?'見本の数字です。実際の積雪ではありません':m==='d'?'SnowSatの積雪（平均）':none?'別の日のCSVも読み込むと、ここに差が出ます':D.length===1?`${md(D[0].t)===md(e.t)?`${hm(D[0].t)} `:md(D[0].t)}との差`:'前回との差';
+  $('nprev').disabled=deep.i>=snow.L.length-1;$('nnext').disabled=!deep.i;for(const b of $('nseg').children)b.setAttribute('aria-pressed',b.dataset.v===m);
+  $('nlist').innerHTML=none?'':R.map(q=>{const c=spot(q.n),on=ok(q),v=m==='d'?q.d:q.dd,no=SN.num(q.n),nm=c?sname(c):SN.off(q.n)||(no?'コースは未設定':q.n),col=on&&c?m==='d'?K.n[nstep(v)]:K.z[dstep(v)+3]:'';
+    return`<li><button class="nr${c&&c.key===deep.sel?' sel':''}" data-n="${esc(q.n)}"><i class="${col?'':c&&v!==null?'q':'x'}"${col?` style="background:${col}"`:''}></i><em>${no?esc(/^\s*(\d+(_\d+)?)/.exec(q.n)[1]):''}</em><span>${esc(nm)}<small>${q.c===null?'信頼指数なし':`信頼指数 ${q.c}%`}${c?'':'　押して選ぶ'}</small></span>${v===null?`<strong class="q">${q.d===null?'値なし':'前の値なし'}</strong>`:on?`<strong>${m==='d'?cmOf(v):cmd(v)}${m==='c'&&D.length>1?`<small>${md(q.p.e.t)}と</small>`:''}</strong>`:`<strong class="q">はっきりしない<small>${m==='d'?`値は ${cmOf(v)}`:`差は ${cmd(v)}`}</small></strong>`}</button></li>`}).join('')+`<li><p>${m==='d'?`数字は、コース全体の平均です。値がマイナスの所と、信頼指数が${snow.th}%より低い所は「はっきりしない」とし、地図では点線と「？」で出します。`:`数字は、同じコースの前回との差です。どちらかの日の信頼指数が${snow.th}%より低い所は「はっきりしない」とし、地図では点線と「？」で出します。`}</p></li>`;
+  const[P,B,w]=m==='d'?[K.n,NB,['少ない','多い']]:[K.z,[-30,-10,-3,3,10,30],['減った','増えた']];
+  $('nkey').innerHTML=`<span>${w[0]}</span><div style="--n:${P.length}"><p>${P.map(c=>`<i style="background:${c}"></i>`).join('')}</p><p>${B.map(b=>`<em>${m==='d'?b:cmt(b)}</em>`).join('')}</p></div><span>${w[1]}</span>`;
+  $('nbar').classList.toggle('fold',deep.fold);$('nlist').hidden=$('nkey').hidden=none;$('nfold').innerHTML=deep.fold?'一覧を<br>出す':'一覧を<br>隠す';$('nfold').setAttribute('aria-expanded',!deep.fold);$('nfold').disabled=none;stale=dirty=true;
+}
+const snowNew=()=>{snowHud();layout()}; // 下の画面の高さも変わるとき
+$('nseg').onclick=e=>{const v=e.target.closest('button')?.dataset.v;if(v&&v!==deep.m){deep.m=v;$('nlist').scrollTop=0;snowNew()}};
+$('nprev').onclick=()=>{deep.i++;snowNew()};$('nnext').onclick=()=>{deep.i--;snowNew()};$('nclose').onclick=closeMap;$('nfold').onclick=()=>{deep.fold=!deep.fold;snowNew();snowFit()};
+$('nset').onclick=()=>snowSet();$('nadd').onclick=()=>takeSnow();
+$('nlist').onclick=e=>{const n=e.target.closest('[data-n]')?.dataset.n;if(n==null)return;const c=spot(n);if(c){deep.sel=c.key;snowHud();snowFit(c)}else spotSheet(n,closeSheet)};
+function tapDeep(x,y){ // 地図のコースを押すと、一覧のその行を出す
+  const[mx,my]=toMap(x,y),near=l=>{let d=1e9;for(let i=2;i<l.length;i+=2){const ax=l[i-2],ay=l[i-1],dx=l[i]-ax,dy=l[i+1]-ay,t=clamp(((mx-ax)*dx+(my-ay)*dy)/(dx*dx+dy*dy||1),0,1);d=Math.min(d,Math.hypot(mx-ax-t*dx,my-ay-t*dy))}return d};
+  const on=C[courseAt(mx,my)];let b=on&&deep.T.has(on.key)?on:null,bd=26/cam.s;if(!b)for(const k of C)if(deep.T.has(k.key))for(const l of k.poly?[k.poly]:k.lines){const d=near(l);if(d<bd){bd=d;b=k}}
+  if(!b)return;deep.sel=b.key;snowHud();$('nlist').querySelector('.sel')?.scrollIntoView({block:'nearest'});
+}
+function drawDeep(c,u){ // 積雪か前回との差で、コースを塗る。はっきりしない所は点線、値のない所は細い線だけ
+  const L=C.map(k=>[k,deepAt(k)]).sort((a,b)=>!!a[1]-!!b[1]||(a[1]?.ok||0)-(b[1]?.ok||0));
+  for(const[k,q]of L){const w=Math.max(cwid(k),8*u),sel=q&&k.key===deep.sel;
+    if(!q){c.lineWidth=1.4*u;c.strokeStyle=K.skip;if(!k.road||cam.s>.3)c.stroke(k.path);continue}
+    if(k.poly){c.fillStyle=q.ok?q.col:K.skipF;c.fill(k.path);c.lineWidth=(sel?3.4:1.6)*u;c.strokeStyle=sel?K.txt:q.ok?K.poly:K.nq;if(!q.ok)c.setLineDash([5*u,6*u]);c.stroke(k.path);c.setLineDash([]);continue}
+    const s=(W,col)=>{c.lineWidth=W;c.strokeStyle=col;c.stroke(k.path)};
+    if(q.ok){if(sel)s(w+6*u,K.txt);s(w+3*u,K.halo);s(w,q.col)}else{s((sel?9:7)*u,sel?K.txt:K.halo);if(sel)s(6*u,K.halo);c.lineCap='butt';c.setLineDash([6*u,6*u]);s(3*u,K.nq);c.setLineDash([]);c.lineCap='round'}}
+}
+function deepLabels(put,F){ // 選んだコース、はっきりしている所、はっきりしない所の順に、重ならないように名前と値を出す
+  const L=C.map(k=>[k,deepAt(k)]).filter(e=>e[1]).sort((a,b)=>(b[0].key===deep.sel)-(a[0].key===deep.sel)||b[1].ok-a[1].ok),B=['tools','photo','light'].map(i=>$(i).getBoundingClientRect()).filter(r=>r.width),f=`600 ${cam.s<.16?13:15}px ${F}`;g.font=f;
+  for(const[k,q]of L){const[x,y]=toScr(k.mid[0],k.mid[1]),t=`${cam.s<.3?sname(k):cname(k)}　${q.ok?deep.m==='d'?cmOf(q.v):cmd(q.v):'？'}`,h=g.measureText(t).width/2+6,R=Math.min(vw,...B.filter(r=>r.top<y+12&&r.bottom>y-12).map(r=>r.left)); // 右のボタンに隠れないように、左へ寄せる
+    if(x>0&&x<R+h&&y>free[1]+8&&y<free[3]-8)put(t,Math.max(h,Math.min(x,R-h)),y,f,q.ok?K.txt:K.txt2,k.key===deep.sel)}
+}
+/* CSVの読み込み */
+function snowSheet(){ // はじめて使うとき
+  sheet('SnowSatの積雪','<p>SnowSatから保存したCSVを選ぶと、コースごとの積雪を一覧と地図で見られます。別の日のCSVも読み込むと、前回からの増減も出ます。</p><p>「CSVを選ぶ」のあとに「ファイルを選択」を押し、「ダウンロード」などに保存したCSVを選んでください。いくつか一緒に選べます。</p><p id="minfo" role="status"></p><button class="pri wide" data-a="pick">CSVを選ぶ</button><p>読み込んだ数字は、このiPhoneの中だけに残します。外へは送りません。</p>',{short:true});
+  act=()=>takeSnow();
+}
+const sayS=t=>{if($('minfo')&&!$('sheet').hidden)sayTo(t);else toast(t)};
+function takeSnow(){if(framed||shift?.demo){sayS('見本では読み込めません。デモを終えてから使えます');return}$('nfile').value='';$('nfile').click()}
+$('nfile').onchange=async e=>{
+  const F=[...e.target.files].slice(0,60),G=[],bad=[];
+  for(const f of F){let r=null;try{r=f.size<3e6?SN.parse(SN.decode(await f.arrayBuffer())):null}catch(x){}if(r)G.push({n:f.name,at:f.lastModified,...SN.when(f.name),r});else bad.push(f.name)}
+  if(!F.length)return;if(!G.length){sayS('SnowSatの積雪のCSVとして読めませんでした。SnowSatで保存したCSVか、確かめてください');return}
+  if(G.some(g=>!g.t))whenSheet(G,bad);else keepSnow(G,bad);
+};
+const dtl=t=>{const d=new Date(t);return`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`};
+function whenSheet(G,bad){ // ファイル名から日付が分からないとき
+  const U=G.filter(g=>!g.t);sheet('いつの積雪か',`<p>ファイル名に日付がないので、いつの積雪かを入れてください。</p>${U.map((g,i)=>`<label for="nw${i}">${esc(g.n)}</label><input type="datetime-local" id="nw${i}" value="${dtl(g.at||Date.now())}">`).join('')}<p id="minfo" role="status"></p><button class="pri wide" data-a="ok">読み込む</button>`,{short:true});
+  act=()=>{const T=U.map((g,i)=>new Date($('nw'+i).value).getTime());if(T.some(t=>!(t>0))){sayTo('日付と時刻を入れてください。');return}U.forEach((g,i)=>{g.t=T[i]});keepSnow(G,bad)};
+}
+function keepSnow(G,bad){ // 同じ日時の分は、新しいファイルに置き換える
+  const old=snow.L,N=[...new Map(G.map(({t,nt,r})=>[t,{t,...(nt?{nt}:{}),r}])).values()],re=N.filter(e=>old.some(o=>o.t===e.t)).length;
+  snow.L=[...N,...old.filter(o=>!N.some(e=>e.t===o.t))].sort((a,b)=>b.t-a.t).slice(0,400);saveSnow();navigator.storage?.persist?.().catch(()=>{});
+  const top=N.sort((a,b)=>b.t-a.t)[0];openSnow(snow.L.indexOf(top));
+  toast(`${N.length>1?`${N.length}日分の積雪を`:`${when1(top)} の積雪を`}${re===N.length?'読み込み直しました':'読み込みました'}${bad.length?`。${bad.length}つは読めませんでした`:''}`,()=>{snow.L=old;saveSnow();if(deep){if(old.length){deep.i=0;snowNew();snowFit()}else closeMap()}});
+}
+function snowSet(keep){
+  const N=[...new Set(snow.L.flatMap(e=>e.r.map(r=>r[0])))].map(n=>({n})).sort(SN.byNum);
+  sheet('SnowSatの積雪の設定',`<div class="fld"><span>信頼指数の境目<small>これより低い所は「はっきりしない」とします</small></span>${stepper('th',snow.th,'%')}</div>
+  <p>雪が少ない所や、測量のあとに地形が変わった所では、値がマイナスになることがあります。同じコースを別の日と比べた差なら、地形のずれは打ち消されます。</p>
+  <h3>地図のコース</h3><p>名前の先頭の番号から決めています。違うときは、押して選び直してください。</p><ul class="list">${N.map((q,i)=>{const c=spot(q.n);return`<li><button class="row" data-a="to" data-v="${i}"><span>${esc(q.n)}</span><small>${c?esc(cname(c)):`${esc(SN.off(q.n))}（地図に出さない）`}</small></button></li>`}).join('')}</ul>
+  <h3>読み込んだ日</h3><ul class="list" id="ndays">${snow.L.map((e,i)=>`<li class="nd"><input type="datetime-local" data-i="${i}" value="${dtl(e.t)}" aria-label="積雪の日時"><button class="danger" data-a="del" data-v="${i}">消す</button></li>`).join('')}</ul>`,{keep});
+  const again=()=>{if(deep){if(!snow.L.length){closeMap();closeSheet();return}deep.i=Math.min(deep.i,snow.L.length-1);snowHud()}snowSet(true)};
+  $('ndays').onchange=e=>{const i=e.target.dataset.i,t=new Date(e.target.value).getTime(),x=snow.L[i];if(!(t>0)||snow.L.some(o=>o!==x&&o.t===t)){e.target.value=dtl(x.t);toast(t>0?'同じ日時の積雪が、もうあります':'日付と時刻を入れてください');return}x.t=t;delete x.nt;snow.L.sort((a,b)=>b.t-a.t);saveSnow();if(deep)deep.i=snow.L.indexOf(x);again()};
+  act=(a,v)=>{
+    if(a==='th'){snow.th=clamp(snow.th+10*v,10,100);saveSnow();again()}
+    if(a==='to')spotSheet(N[v].n,()=>again());
+    if(a==='del'){const old=snow.L,x=old[v];snow.L=old.filter(e=>e!==x);saveSnow();again();toast(`${when1(x)} の積雪を消しました`,()=>{snow.L=[...snow.L,x].sort((a,b)=>b.t-a.t);saveSnow();if(deep)again();else if(!$('sheet').hidden)menu(true)})}
+  };
+}
+function spotSheet(n,back){ // スロープを、地図のどのコースに出すか
+  const now=spot(n)?.key||'',O=['',...C.map(c=>c.key)];
+  sheet(`「${n}」のコース`,`<p>SnowSatの「${esc(n)}」${SN.off(n)?`（${esc(SN.off(n))}）`:''}を、地図のどのコースに出すかを選びます。</p><ul class="list pick">${O.map((k,i)=>`<li><button class="row" role="radio" aria-checked="${k===now}" data-a="t" data-v="${i}"><span>${k?esc(cname(C[i-1])):'地図に出さない'}</span><i><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></i></button></li>`).join('')}</ul>`,{});
+  act=(a,v)=>{if(O[v]===(SN.guess(n)||''))delete snow.to[n];else snow.to[n]=O[v];saveSnow();back();if(deep)snowNew()};
+}
+
 function logTab(keep){
   const s=shift&&summary();
   sheet(shift?'今回の作業':'過去の記録',(s?`<dl class="sum"><div><dt>作業時間</dt><dd>${Math.floor((s.we-s.ws)/36e5)}:${pad(Math.floor((s.we-s.ws)/6e4)%60)}</dd></div><div><dt>圧雪距離</dt><dd>${km(s.dist)}<small>km</small></dd></div><div><dt>面積</dt><dd>${ha(s.area)}<small>ha</small></dd></div></dl>
@@ -1963,7 +2058,7 @@ const b64=a=>{const u=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);let s='
 const regist=()=>({app:'assetsu',v:1,set,cp,tasks,radio,areas,pins,fleet:{home,cur:mach.id,list:fleet}});
 async function packSheet(){ // 日報と走行データも入れて、1つのファイルにする
   const my=++pno;let f=null;
-  sheet('ファイルに保存','<p id="pinfo" role="status">記録を集めています。</p><button class="pri wide" data-a="ok" disabled>保存・送る</button><p>保存先は、次に出る画面の「“ファイル”に保存」で選べます。無線表の名前や番号も入るので、ほかの人に渡すときは気をつけてください。</p>',{short:true});
+  sheet('ファイルに保存','<p id="pinfo" role="status">記録を集めています。</p><button class="pri wide" data-a="ok" disabled>保存・送る</button><p>保存先は、次に出る画面の「“ファイル”に保存」で選べます。無線表の名前や番号も入るので、ほかの人に渡すときは気をつけてください。'+(snow.L.length?'SnowSatの積雪は、外へ出さないように、入れません。':'')+'</p>',{short:true});
   act=async()=>{if(!f)return;if(framed)toast('保存は、公開ページで開いたときに使えます');else if(await giveFile(f)){closeSheet();toast('ファイルを保存しました')}};
   const P=[JSON.stringify({...regist(),v:2,hist:hist.map(({_c,_z,_d,...h})=>h)}).slice(0,-1),',"chunks":['];let n=0;
   for(const h of hist){const L=h.man?[]:h._c||(await db.chunks(h.id))||[];if(my!==pno||!$('pinfo'))return;for(const k of L)P.push((n++?',':'')+JSON.stringify({id:k.id,shift:k.shift,run:k.run,w:k.w,g:k.g,p:k.p,t:k.t,s:k.s,e:k.e}))}
@@ -2194,13 +2289,13 @@ function lane(line,off){ // コース線を滑らかにして横に off メー�
   const P=[];for(let d=0;d<=L;d+=8){let x=0,y=0,n=0;for(let e=-40;e<=40;e+=8){const q=along(line,clamp(d+e,0,L));x+=q[0];y+=q[1];n++}P.push([x/n,y/n])}
   return P.map((p,i)=>{const a=P[Math.max(0,i-2)],b=P[Math.min(P.length-1,i+2)],dx=b[0]-a[0],dy=b[1]-a[1],h=Math.hypot(dx,dy)||1;return[p[0]+dy/h*off,p[1]-dx/h*off]})}
 function startDemo(){ // 最初はエンジンスタートとアイドルから
-  unlock();real={set:{...set},cp,pins,hist,tasks,radio,areas,fleet:{home,cur:mach.id,list:fleet}};const t=Date.now();ghost=null;demo=null;
+  unlock();real={set:{...set},cp,pins,hist,tasks,radio,areas,snow,fleet:{home,cur:mach.id,list:fleet}};const t=Date.now();ghost=null;demo=null;
   setFleet({home:'v1',cur:'v1',list:[{...MACH,name:'2号車',no:'12',mo:'pb600s',w:5.5,h:3482.5,at:t,g:3392,o:3270,log:[{k:'g',h:3392,t:t-12*864e5},{k:'o',h:3270,t:t-29*864e5}]},
     {...MACH,id:'v2',name:'5号車',no:'21',mo:'df430',w:6,h:6120.4,at:t-2*864e5,g:6058,o:6011,log:[]}]});
   set={...set,me:'',stands:[['第1車庫','見本の場所A',1],['第2車庫','見本の場所B'],['中腹','見本の場所C',1],['山頂','見本の場所D']].map(([n,p,ad])=>({n,p,ad:!!ad}))};
   shift={id:'demo',start:t,stat:{},memo:'上部は新雪15cm、下部は締まっている。',demo:true,eng:[{on:t,v:'v1'}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf('v1');
   chunks=[];cur=null;seq=0;pins=[];hist=[];tasks=[];areas={};cp=structuredClone(cp);gps=veh=lastPt=tail=gapQ=null;
-  demoHist();demoLists(t);buildC();groom=false;layout();whole();
+  demoHist();demoLists(t);demoSnow();buildC();groom=false;layout();whole();
 }
 function demoRun(){ // 圧雪を2時間ほど進めた状態を作る
   const t=Date.now(),t0=t-138*6e4;
@@ -2243,19 +2338,23 @@ function demoHist(){ // 見本の過去3日分
     hist.push({id:shift.id,start,end:T,dist,trav,area:area(),done,doing:cs.map(c=>c[0]).filter(k=>!done.includes(k)).map(k=>`${k}（${pct(find(k))}%）`),memo:'',...demoEngine(ago,start,T),cov:Object.fromEntries(C.filter(c=>pct(c)>=3).map(c=>[c.key,pct(c)])),duty:cs.map(c=>c[0]),tasks:[],pins:[],_c:chunks,_z:demoAlt(ago)})}
   clock=()=>Date.now();chunks=[];cur=null;seq=0;dist=trav=0;shift=keep;
 }
+function demoSnow(){ // 見本の積雪。数字はすべて作ったもので、実際の積雪ではない
+  const day=(n,q)=>{const d=new Date();d.setDate(d.getDate()-n);return{t:d.setHours(16,0,0,0),r:q.map(([k,d,a,c])=>[String(k),d,a,Math.round(d*a*100),c])}};
+  snow={th:50,to:{},L:[day(1,[[1,152,5,86],[3,128,4,74],[7,96,3,81],[8,164,20,92],[10,118,12,88],[13,58,3,66],[16,-6,4,71],[19,33,2,58],[27,71,5,63],[29,14,9,77],[33,36,4,84],[35,47,7,24]]),day(2,[[1,149,5,83],[3,129,4,70],[7,82,3,78],[8,150,20,90],[10,121,12,85],[13,61,3,60],[16,-14,4,68],[19,34,2,31],[27,66,5,59],[29,27,9,75],[33,42,4,82],[35,51,7,40]])]};
+}
 function stepDemo(dt){
   const d=demo;let m=3.1*2*dt;d.e+=dt;
   while(m>0){const p=d.path[d.i],q=d.path[d.i+1];if(!q){d.i=0;closeChunk();lastPt=null;break}const L=Math.hypot(q[0]-p[0],q[1]-p[1])||.01,r=L-d.f;if(m<r){d.f+=m;m=0}else{m-=r;d.i++;d.f=0}}
   if(d.e<.5)return;d.e=0;const p=d.path[d.i],q=d.path[d.i+1]||p,L=Math.hypot(q[0]-p[0],q[1]-p[1])||.01,f=d.f/L;
   feed({x:p[0]+(q[0]-p[0])*f,y:p[1]+(q[1]-p[1])*f,acc:4,v:3.1+Math.sin(Date.now()/4000)*.3,h:Math.atan2(q[0]-p[0],q[1]-p[1]),t:Date.now()});
 }
-function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas}=real);setFleet(real.fleet);gps=veh=lastPt=near=tail=gapQ=null;here=-1;headUp=false;$('compass').classList.remove('on');setFollow(false);buildC();layout();whole()}
+function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=deep=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas,snow}=real);setFleet(real.fleet);gps=veh=lastPt=near=tail=gapQ=null;here=-1;headUp=false;$('compass').classList.remove('on');setFollow(false);buildC();layout();whole()}
 $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
 
 /* ---------- 起動 ---------- */
 (async()=>{
   requestAnimationFrame(tick);
-  const[s,c,p,h,o,tk,ra,ar,fl,ma,pl]=await Promise.all(['set','cp','pins','hist','shift','tasks','radio','areas','fleet','mach','plans'].map(k=>db.get(k)));if(pl)plans=pl;
+  const[s,c,p,h,o,tk,ra,ar,fl,ma,pl,sn]=await Promise.all(['set','cp','pins','hist','shift','tasks','radio','areas','fleet','mach','plans','snow'].map(k=>db.get(k)));if(pl)plans=pl;if(sn)snow={...snow,...sn};
   if(s)set={...set,...s};applyMode();if(c)cp=c;if(p)pins=p;if(h)hist=h;if(tk)tasks=tk;if(ra)radio=ra;if(ar)areas=ar;if(fl)setFleet({...fl,list:fl.list.map(m=>({...MACH,...m}))});else if(ma)setFleet({home:'v1',cur:'v1',list:[{...MACH,...ma}]});
   buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
@@ -2266,5 +2365,5 @@ $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get s(){return{set,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,deep,snow,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near}},cname,pct,polyArea,readBackup,toScr,sense,cam3,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }

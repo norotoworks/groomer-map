@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>野沢温泉 圧雪マップ</title>
-<meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、手書きの配車表の写真から車両と担当コースを入れる読み取り、無線番号の一覧、圧雪範囲と夏道の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。SnowSatの公式画面を開くボタンがある（ログインは開いた先で本人が行う）。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
+<meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、手書きの配車表の写真から車両と担当コースを入れる読み取り、無線番号の一覧、圧雪範囲と夏道の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。SnowSatの公式画面を開くボタンがある（ログインは開いた先で本人が行う）。本人がSnowSatから保存したCSVを端末の中だけで読み、コースごとの積雪と前回との差を一覧と地図で見られる。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d151e">
@@ -128,6 +128,15 @@
   <p id="znote" hidden>±は誤差の目安で、3回に2回はこの幅です。色が薄いのは、はっきりしないコースです。</p>
 </section>
 
+<section id="nbar" aria-label="SnowSatの積雪" hidden>
+  <div id="ntop"><button id="nprev" aria-label="前の積雪"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div><h2 id="nday"></h2><p id="nsub" role="status"></p></div><button id="nnext" aria-label="次の積雪"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button id="nclose" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="nseg" class="seg"><button data-v="d">積雪</button><button data-v="c">前回との差</button></div>
+  <ul id="nlist"></ul>
+  <div id="nkey"></div>
+  <div class="trio"><button id="nadd">CSVを<br>読み込む</button><button id="nset">設定</button><button id="nfold" aria-controls="nlist"></button></div>
+  <input type="file" id="nfile" multiple hidden aria-label="SnowSatのCSV">
+</section>
+
 <div id="shade" hidden></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="shead" hidden>
   <div id="shtop"><h2 id="shead"></h2><span id="stime" hidden></span><button id="sclose" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -142,6 +151,7 @@
 <script src="nippo.js"></script>
 <script src="photo.js"></script>
 <script src="height.js"></script>
+<script src="snow.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
