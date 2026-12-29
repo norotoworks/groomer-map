@@ -63,20 +63,30 @@ function crop(q,W){ // 傾きを直して、高さ 48 の絵にする
 }
 async function read(q,as){ // as:枠の向きのまま読む
   const tall=!as&&q.h>q.w*1.5,b=tall?{...q,w:q.h,h:q.w,a:q.a-Math.PI/2}:q,W=clamp(Math.ceil(48*b.w/b.h),48,1600),o=Object.values(await rec.run({[rec.inputNames[0]]:new ort.Tensor('float32',crop(b,W),[1,3,48,W])}))[0],[,T,N]=o.dims,p=o.data;
-  let t='',s=0,n=0,l=0;for(let i=0;i<T;i++){let m=0,k=i*N;for(let c=1;c<N;c++)if(p[k+c]>p[k+m])m=c;if(m&&m!==l){t+=chars[m];s+=p[k+m];n++}l=m}
-  return{s:t,c:n?s/n:0,p,T,N,tall};
+  let t='',s=0,n=0,l=0;const at=[];for(let i=0;i<T;i++){let m=0,k=i*N;for(let c=1;c<N;c++)if(p[k+c]>p[k+m])m=c;if(m&&m!==l){t+=chars[m];at.push([chars[m],i,p[k+m]]);s+=p[k+m];n++}l=m}
+  return{s:t,c:n?s/n:0,p,T,N,tall,at};
 }
 /* 手書きで見分けにくい字。候補の言葉と比べるときは、似た字に読めていても合っているとみなす */
-const LIKE={ア:'了マ',イ:'亻ィ1',ウ:'ワう',エ:'工ェユ',オ:'才',カ:'力刀',キ:'牛千午斗',ク:'ワタ久7ケ',グ:'クワ',ケ:'ク',コ:'ユ口コ',ゴ:'コ',サ:'廾',シ:'ツミ三',ジ:'ヅツシ',ス:'入又ヌ久ズ',ダ:'タ夕グ',タ:'夕ダクヌ多',チ:'千于',ツ:'ッシ',ト:'卜',ド:'卜ト',ナ:'+十',ニ:'二',ヌ:'又',の:'四ノ',ノ:'の',ハ:'八',パ:'八ハバ',バ:'八ハパ',ピ:'ビヒ',ビ:'ピヒ',フ:'7ブ',ブ:'フ7',プ:'フ',マ:'了',ユ:'コ',ラ:'う之フ3三',リ:'り',ル:'儿',レ:'し',ロ:'口0',ン:'ソ',ー:'一-—',一:'ー-—',上:'土',平:'乎半',小:'ハ',毛:'モ',山:'凵',A:'a4',B:'8',C:'(',D:'O0',E:'F三'},PAIR={イキ:'件仟什付仕',イス:'仏仅亿仇',タイ:'外',ハ゜:'パ'};
-function forms(w){ // 言葉を、1字ごとの候補の並びにする。続け字で1字に見えるものは、別の並びにする
-  const one=c=>[c,LIKE[c]||''],o=[[...w].map(one)];for(const k in PAIR){const i=w.indexOf(k);if(i>=0)o.push([...[...w.slice(0,i)].map(one),['',PAIR[k]],...[...w.slice(i+k.length)].map(one)])}
+const LIKE={1:'lI|L',ア:'了マ',イ:'亻ィ1',ウ:'ワう',エ:'工ェユ',オ:'才',カ:'力刀',キ:'牛千午斗',ク:'ワタ久7ケ',グ:'クワ',ケ:'ク',コ:'ユ口コ',ゴ:'コ',サ:'廾',シ:'ツミ三',ジ:'ヅツシ',ス:'入又ヌ久ズ',ダ:'タ夕グ',タ:'夕ダクヌ多',チ:'千于F手',ャ:'+十ヤやカ',ツ:'ッシ',ト:'卜',ド:'卜ト',ナ:'+十',ニ:'二',ヌ:'又',の:'四ノ',ノ:'の',ハ:'八',パ:'八ハバ',バ:'八ハパ',ピ:'ビヒ',ビ:'ピヒ',フ:'7ブ',ブ:'フ7',プ:'フ',マ:'了',ユ:'コ',ラ:'う之フ3三つろ)）>57',リ:'り',ル:'儿',レ:'しLlV七ノ',ロ:'口0',ン:'ソ',ー:'一-—',一:'ー-—',上:'土',平:'乎半',小:'ハ',毛:'モ',山:'凵',A:'a4',B:'8',C:'(',D:'O0',E:'F三'},PAIR={イキ:'件仟什付仕',イス:'仏仅亿仇',タイ:'外',ハ゜:'パ',ャレ:'以叫似ル'},CUT={パ:[['1lI|/(（Cノ','1lI|/い','°゜0oO。○'],['ハ八い','°゜0oO。○'],['1lI|/ノ','9°゜0']]}; // CUT:1字が、いくつかの字に分かれて見えるもの。「パ」が「11°」に見える
+const MARK={休:'体沐',P:'pρ尸户戸マアァ7フ又ヌ了？?',A:'a4人八入∧H',タ:'夕ダク',イ:'亻ィ1',キ:'牛千午',待:'侍持',機:'械桟'}; // 勤怠の欄の印。「P」は、輪が閉じていないと「マ」や「7」に見える
+function forms(w,K=LIKE){ // 言葉を、1字ごとの候補の並びにする。続け字で1字に見えるものは、別の並びにする
+  const one=c=>[c,K[c]||''],o=[[...w].map(one)],put=(k,A)=>{const i=w.indexOf(k);if(i>=0)o.push([...[...w.slice(0,i)].map(one),...A.map(s=>['',s]),...[...w.slice(i+k.length)].map(one)])};if(/.[ャュョ]./.test(w))o.push([...w.replace(/[ャュョ]/,'')].map(one));for(const k in PAIR)put(k,[PAIR[k]]);for(const k in CUT)for(const A of CUT[k])put(k,A);
   return o.map(L=>L.map(([c,s])=>[...(ids.has(c)&&c?[[ids.get(c),1]]:[]),...[...s].filter(x=>ids.has(x)).map(x=>[ids.get(x),.5])]));
 }
-const FORM=new Map(),score=(q,w)=>{let F=FORM.get(w);if(!F)FORM.set(w,F=forms(w));return Math.max(...F.map((f,i)=>f.some(k=>!k.length)?-1e9:ctc(q,f)-(i?.7:0)))};
-function ctc(q,F){ // 写真の文字が、並び F である確からしさ（CTC の前向き計算）
+const FORM=new Map(),formOf=(w,K)=>{const k=(K===MARK?'*':'')+w;let F=FORM.get(k);if(!F)FORM.set(k,F=forms(w,K).filter(f=>f.every(k=>k.length)));return F},score=(q,w,K)=>Math.max(-1e9,...formOf(w,K).map((f,i)=>ctc(q,f)-(i?.7:0)));
+const SEP=/[、,，.・／/&＆+＋\s]/;
+function two(q,W){ // 1つの枠に言葉が2つあるとみて、いちばんありそうな組を選ぶ。A:t コマ目までで1つ目が終わる確からしさ　B:t コマ目からが2つ目である確からしさ
+  const T=q.T,N=q.N,r={T,N,p:new Float32Array(T*N)},A=[],B=[],gap=[];for(let t=0;t<T;t++)r.p.set(q.p.subarray((T-1-t)*N,(T-t)*N),t*N);
+  for(let t=0;t<T;t++){let v=q.p[t*N];for(const c of'、,，.・／/')if(ids.has(c))v+=q.p[t*N+ids.get(c)];gap.push(Math.log(Math.max(v,1e-9)));A.push([]);B.push([])}
+  W.forEach((w,i)=>{const F=formOf(w).slice(0,4),one=(q,L,back)=>F.forEach((f,j)=>{const e=[];ctc(q,back?[...f].reverse():f,e);e.forEach((v,t)=>{const o=L[back?T-1-t:t];o[i]=Math.max(o[i]??-1e9,v-(j?.7:0))})});one(q,A);one(r,B,true)});
+  const top=L=>{let b=0;for(let i=1;i<L.length;i++)if(L[i]>L[b])b=i;return b},a=A.map(top),b=B.map(top),sure=(L,i)=>1/L.reduce((s,v)=>s+Math.exp(v-L[i]),0);let best=null;
+  for(let t=1;t<T-2;t++){let g=0;for(let u=t+1;u<T-1&&u<t+T*.4;g+=gap[u++]){const v=A[t][a[t]]+g+B[u][b[u]];if(!best||v>best.v)best={v,w:[W[a[t]],W[b[u]]],c:sure(A[t],a[t])*sure(B[u],b[u])}}}
+  return best;
+}
+function ctc(q,F,E){ // 写真の文字が、並び F である確からしさ（CTC の前向き計算）　E:コマごとに、そこまでで終わる確からしさも入れる
   const L=[[[0,1]]];for(const k of F)L.push(k,L[0]);
-  const S=L.length,lp=(t,s)=>{let v=0;for(const[k,m]of L[s])v+=m*q.p[t*q.N+k];return Math.log(Math.max(v,1e-9))},add=(a,b)=>{const m=Math.max(a,b);return m<-1e8?m:m+Math.log1p(Math.exp(-Math.abs(a-b)))};let a=new Float64Array(S).fill(-1e9);a[0]=lp(0,0);if(S>1)a[1]=lp(0,1);
-  for(let t=1;t<q.T;t++){const b=new Float64Array(S);for(let s=0;s<S;s++){let v=a[s];if(s)v=add(v,a[s-1]);if(s>2&&s%2&&L[s][0][0]!==L[s-2][0][0])v=add(v,a[s-2]);b[s]=v+lp(t,s)}a=b}
+  const S=L.length,lp=(t,s)=>{let v=0;for(const[k,m]of L[s])v+=m*q.p[t*q.N+k];return Math.log(Math.max(v,1e-9))},add=(a,b)=>{const m=Math.max(a,b);return m<-1e8?m:m+Math.log1p(Math.exp(-Math.abs(a-b)))};let a=new Float64Array(S).fill(-1e9);a[0]=lp(0,0);if(S>1)a[1]=lp(0,1);E?.push(add(a[S-1],a[S-2]));
+  for(let t=1;t<q.T;t++){const b=new Float64Array(S);for(let s=0;s<S;s++){let v=a[s];if(s)v=add(v,a[s-1]);if(s>2&&s%2&&L[s][0][0]!==L[s-2][0][0])v=add(v,a[s-2]);b[s]=v+lp(t,s)}a=b;E?.push(add(a[S-1],a[S-2]))}
   return S>1?add(a[S-1],a[S-2]):a[0];
 }
 /* ---- 表の行に分ける ---- */
@@ -92,7 +102,7 @@ function fit(P,w=1e9){ // 点 (y, 値) に合う直線。外れた点は除い�
 const soft=A=>{const m=Math.max(...A.map(a=>a[1])),z=A.reduce((s,a)=>s+Math.exp(a[1]-m),0);return A.map(([w,v])=>[w,Math.exp(v-m)/z]).sort((a,b)=>b[1]-a[1])};
 const greedy=q=>{let s=0;for(let i=0;i<q.T;i++){let m=0;for(let c=0;c<q.N;c++)m=Math.max(m,q.p[i*q.N+c]);s+=Math.log(m)}return s}; // いちばん読みやすい字を並べたときの確からしさ
 async function names(L,ctx){ // 氏名の列を探す。漢字だけの枠が、縦にいちばん多く並ぶ所
-  const K=L.filter(q=>!q.tall&&KAN.test(q.s)&&q.s!=='休');
+  const K=L.filter(q=>!q.tall&&KAN.test(q.s)&&!/^休$|機|^待$/.test(q.s));
   for(const a of K)for(const b of K){ // 字の間が空いた名前は、1字ずつに分かれることがある
     if(a===b||a.off||b.off||a.s.length+b.s.length>4||HEAD.test(a.s)||HEAD.test(b.s))continue;const h=Math.max(a.h,b.h),dx=b.x-a.x,dy=b.y-a.y-dx*Math.tan((a.a+b.a)/2),g=dx-(a.w+b.w)/2;
     if(dx>0&&g<1.4*h&&g>-.5*h&&Math.abs(dy)<.4*h&&Math.min(a.h,b.h)>.6*h){const q={x:(a.x-a.w/2+b.x+b.w/2)/2,y:(a.y+b.y)/2,w:dx+(a.w+b.w)/2,h,a:Math.atan2(b.y-a.y,dx)};Object.assign(a,q,await read(q));b.off=true}}
@@ -102,11 +112,40 @@ async function names(L,ctx){ // 氏名の列を探す。漢字だけの枠が、
   if(!best||best.I.length<4)return null;
   const N=best.I.sort((a,b)=>a.y-b.y),h=med(N.map(q=>q.h));return N.filter((q,i)=>!N.some((r,j)=>j!==i&&Math.abs(r.y-q.y)<.5*h&&(r.c>q.c||r.c===q.c&&j<i)));
 }
-async function word(q,W,ink){ // 候補の言葉の中から選ぶ。どれとも合わないときは、読んだ字のまま返す
+async function word(q,W,ink,dual){ // 候補の言葉の中から選ぶ。どれとも合わないときは、読んだ字のまま返す　dual:言葉が2つ並んでいることもある
   const all=v=>W.map(w=>[w,score(v,w)]),sum=new Map(all(q)),V=[q];let S=soft([...sum]);
   if(S[0]?.[1]<.97||sum.get(S[0]?.[0])<greedy(q)-3)for(const[a,b,c]of[[1.06,.86,0],[1.1,1.16,0],[1.04,1,.07],[1.04,1,-.07]]){const r={...q,w:q.w*a,h:q.h*b,y:q.y+c*q.h},v={...r,...await read(r)};V.push(v);for(const[w,x]of all(v))sum.set(w,sum.get(w)+x)} // 迷うときは、切り取り方を変えて読み直す
   const n=V.length;S=soft([...sum].map(([w,v])=>[w,v/n]));const g=V.reduce((s,v)=>s+greedy(v),0)/n,b=S[0],far=b?(g-sum.get(b[0])/n)/Math.max(1,b[0].length,q.s.length):1e9; // far:読んだ字との、1字あたりの差
-  return{s:b&&far<ink?b[0]:kata(q.s),c:b&&far<ink?b[1]*Math.min(1,Math.exp(1.2-far)):Math.min(q.c>.85?.7:.5,q.c),far,top:S.slice(0,3)};
+  if(b&&S[1]&&/^[ァ-ヶー]+$/.test(b[0]+S[1][0])&&(b[0].startsWith(S[1][0])||S[1][0].startsWith(b[0])))b[1]+=S[1][1]; // 「パラ」と「パラダイス」で迷っても、同じ所
+  if(dual&&(far>1||b&&q.s.length>b[0].length+1)&&q.w>1.7*q.h){const D=V.map(v=>two(v,W)).filter(Boolean),K=new Map();for(const d of D){const k=d.w.join(' '),e=K.get(k)||{k,n:0,v:0,c:0,l:d.w.join('').length};e.n++;e.v+=d.v;e.c+=d.c;K.set(k,e)}
+    const e=[...K.values()].sort((a,b)=>b.n-a.n||b.v/b.n-a.v/a.n)[0],f=e&&(g-e.v/e.n)/Math.max(e.l,q.s.length);const more=e?e.v/e.n-sum.get(b[0])/n:0,long=q.s.length>b[0].length+1&&f<.3;if(e&&e.n*2>n&&f<1.3&&more>(long?1:4))return{s:e.k,c:e.c/e.n*Math.min(more>4?1:.6,Math.exp(1-f)),far:f,top:S.slice(0,3)}} // 1つの言葉とみるより、はっきり合うときだけ。差が小さいときは、確かめてもらう
+  const rest=dual&&b&&q.s.length>Math.max(...formOf(b[0]).map(f=>f.length))+1; // 言葉のほかに、読めていない字が残っている
+  return{s:b&&far<ink?b[0]:kata(q.s),c:b&&far<ink?b[1]*Math.min(rest?.6:1,Math.exp(1.2-far)):Math.min(q.c>.85&&/[^\d\W]|[぀-鿿]/.test(q.s.replace(/\d/g,''))?.7:.5,q.c),far,top:S.slice(0,3)};
+}
+async function parts(q,W){ // 「、」や「・」で区切って並べてあるときは、そこで枠を分ける　word:分ける前に、もう言葉として読めているもの
+  const dot=/[、,，・･&＆]/,I=q.tall?[]:q.at.filter(([c,t,p],i,A)=>dot.test(c)&&p>.4&&i&&i<A.length-1).map(e=>(e[1]+.5)/q.T);if(!I.length)return[q];
+  const E=[0,...I,1],m=.7/q.T,o=[];for(let i=0;i<=I.length;i++){const a=E[i]+(i?m:0),b=E[i+1]-(i<I.length?m:0),d=((a+b)/2-.5)*q.w,r={x:q.x+d*Math.cos(q.a),y:q.y+d*Math.sin(q.a),w:(b-a)*q.w,h:q.h,a:q.a};if(r.w<.35*q.h)continue;const v=await read(r),C=q.at.filter(e=>!dot.test(e[0])&&e[1]/q.T>=a-.5/q.T&&e[1]/q.T<=b),t=C.map(e=>e[0]).join('');if(v.s||t)o.push({...r,...v,...(W.includes(t)?{word:t,wc:C.reduce((s,e)=>s+e[2],0)/C.length}:{})})}
+  return o.length?o:[q];
+}
+async function mark(q){ // 勤怠の欄の印を選ぶ。切り取り方を変えて何度か読み、どれとも合わなければ ''
+  const W=['休','P','A','タイキ','待機'],sum=new Map(W.map(w=>[w,0]));let g=0,n=0;
+  for(const[a,b,c]of[[1,1,0],[1.5,1.12,0],[1.15,.9,.05],[1.25,1.05,-.06]]){const r={...q,w:q.w*a,h:q.h*b,y:q.y+c*q.h},v=await read(r);if(!v.s)continue;n++;g+=greedy(v);for(const w of W)sum.set(w,sum.get(w)+score(v,w,MARK))}
+  if(!n)return{s:'',c:0};const S=soft([...sum].map(([w,v])=>[w,v/n])),far=(g-sum.get(S[0][0]))/n/S[0][0].length;return{s:far<1.9?S[0][0]:'',c:S[0][1]*Math.min(1,Math.exp(1.2-far)),far};
+}
+function ink(q){ // その枠の中に、何か書いてあるか。紙より暗い点のかたまりを探す。表の罫線は数えない
+  const N=clamp(Math.round(q.h/1.9),24,64),V=[],c=Math.cos(q.a||0),s=Math.sin(q.a||0);for(let j=0;j<N;j++)for(let i=0;i<N;i++){const u=((i+.5)/N-.5)*.84*q.w,v=((j+.5)/N-.5)*.84*q.h,o=(clamp(Math.round(q.y+u*s+v*c),0,im.h-1)*im.w+clamp(Math.round(q.x+u*c-v*s),0,im.w-1))*4;V.push(.3*im.px[o]+.6*im.px[o+1]+.1*im.px[o+2])}
+  const bg=[...V].sort((a,b)=>a-b)[Math.floor(V.length*.7)],D=V.map(v=>v<.8*bg);for(let k=0;k<N;k++){let a=0,b=0;for(let i=0;i<N;i++){a+=D[k*N+i];b+=D[i*N+k]}for(let i=0;i<N;i++){if(a>.6*N)D[k*N+i]=false;if(b>.8*N)D[i*N+k]=false}}
+  for(let k=0;k<D.length;k++){if(!D[k])continue;D[k]=false;const Q=[k];let n=0,x0=N,x1=0,y0=N,y1=0;while(Q.length){const e=Q.pop(),x=e%N,y=(e-x)/N;n++;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){const X=x+a,Y=y+b;if(X>=0&&X<N&&Y>=0&&Y<N&&D[Y*N+X]){D[Y*N+X]=false;Q.push(Y*N+X)}}}
+    if(n>.008*V.length&&y1-y0>.22*N&&x1-x0>.06*N&&!((x0<2||x1>N-3)&&x1-x0<.14*N))return true} // 端に沿った細い縦のかたまりは罫線
+  return false;
+}
+const HM=t=>{t=t.normalize('NFKC');const m=/(?<!\d)(\d{1,2})\s*[:;.,・'’]\s*([0-5]\d)/.exec(t)||/(?<!\d)(\d{1,2})([0-5]\d)\s*(?=時)/.exec(t),h=m||/(?<!\d)(\d{1,2})\s*時\s*(半)?/.exec(t);return h&&+h[1]<24&&!(m&&h[2]%5)?`${+h[1]}:${m?h[2]:h[2]?'30':'00'}`:''};
+async function clock(L){ // 出勤の時刻。表の上の「時 出勤」の前にある。何度か読んで、同じ時刻になったときだけ返す　L:表より上の、字のある枠（左から）
+  const vote=async(q,V,f)=>{const o=[];for(const[a,b,c]of V){const r={...q,w:q.w*a,h:q.h*b,y:q.y+c*q.h},t=HM(f((await read(r)).s));if(t)o.push(t)}const t=o.find(t=>o.filter(u=>u===t).length*2>V.length);return t||''},V=[[1,1,0],[1.05,.88,0],[1.08,1.15,0],[1.03,1,.06],[1.03,1,-.06]];
+  const D=L.find(q=>/日/.test(q.s)),x0=D?D.x+D.w*.2:-1e9,F=L.filter(q=>q.x>(D?D.x:L[0].x)&&/[出勤]/.test(q.s)&&!/勤怠/.test(q.s)),E=F.find(q=>/出/.test(q.s))||F.at(-1),near=E?L.filter(q=>q!==E&&q!==D&&q.x>x0&&q.x<E.x&&Math.abs(q.y-E.y-(q.x-E.x)*Math.tan(E.a))<1.1*E.h&&/\d/.test(q.s)):L.filter(q=>q!==D&&q.x>x0&&/\d\s*[:;.：]\s*\d/.test(q.s));
+  for(const q of[E,...near].filter(q=>q&&/\d/.test(q.s))){const f=s=>q!==E&&/^\D{0,1}\d{1,4}\D{0,1}$/.test(s.normalize('NFKC'))?s+'時':s,t=HM(f(q.s));if(t&&q.c>.86)return t;const v=await vote(q,V,f);if(v)return v} // 「3」や「300」だけの枠は、続く「時」を補って読む
+  if(!E)return'';const w=4.6*E.h,q={x:E.x-(E.w/2+w/2-.2*E.h)*Math.cos(E.a),y:E.y-(E.w/2+w/2-.2*E.h)*Math.sin(E.a),w,h:1.25*E.h,a:E.a}; // 薄くて見つからなかったときは、あるはずの場所を読む
+  return ink(q)&&!/\d/.test(E.s)?vote(q,V.slice(0,3),s=>/時/.test(s)?s:s+'時'):'';
 }
 const KANA={口:'ロ',夕:'タ',力:'カ',工:'エ',二:'ニ',八:'ハ',卜:'ト',千:'チ',一:'ー',了:'ア',才:'オ',又:'ヌ'},kata=s=>[...s].map((c,i,A)=>KANA[c]&&[A[i-1],A[i+1]].some(x=>/[ァ-ヶー]/.test(x||''))?KANA[c]:c).join(''); // 片仮名にはさまれた、形の同じ漢字を直す
 const NUM=[...Array(99)].map((_,i)=>String(i+1));
@@ -121,27 +160,29 @@ async function table(L,ctx){
   let N=await names(L,ctx);if(!N)return null;N=await gaps(N,ctx);
   const xn=fit(N.map(q=>[q.y,q.x]),3),D=N.slice(1).map((q,i)=>[(q.y+N[i].y)/2,q.y-N[i].y]),p0=med(D.map(d=>d[1]).sort((a,b)=>a-b).slice(0,Math.ceil(D.length*.7))),pt=fit(D.map(([y,d])=>[y,d/Math.max(1,Math.round(d/p0))]),p0*.12),sl=fit(N.filter(q=>q.w>1.5*q.h).map(q=>[q.y,Math.tan(q.a)]),.012); // 列の位置、行の間隔、行の傾き
   const has=q=>N.some(n=>n===q||Math.abs(n.x-q.x)<.5*n.w&&Math.abs(n.y-q.y)<.4*n.h),at=q=>{const d=q.x-xn(q.y),y=q.y-sl(q.y)*d;let r=-1,b=.62;N.forEach((n,i)=>{const e=Math.abs(y-n.y-.14*pt(n.y))/pt(n.y);if(e<b){b=e;r=i}});return{r,u:d/pt(q.y),l:(d-q.w/2)/pt(q.y)}};
-  const nw=med(N.map(q=>q.w)),nh=med(N.map(q=>q.h)),R=N.map(q=>({q,k:'',V:[],P:[]})),rest=L.filter(q=>!q.off&&!has(q)&&q.w>.3*pt(q.y)&&q.h<2.2*pt(q.y)).map(q=>({q,...at(q)})),num=t=>/^[0-9０-９一ー\-—]{1,3}$/.test(t),dg=rest.filter(o=>o.r>=0&&o.u>1&&/\d/.test(o.q.s)&&num(o.q.s)).map(o=>o.u).sort((a,b)=>a-b),cv=med(dg.map(u=>dg.filter(x=>Math.abs(x-u)<.6)).sort((a,b)=>b.length-a.length||a[0]-b[0])[0]||[])||3.2; // cv:車両の番号がいちばん多く並ぶ列
-  for(const o of rest){if(o.r<0)continue;const r=R[o.r];if(o.u<-1.2&&/休/.test(o.q.s)&&o.u>-4||o.u<-.3&&/休./.test(o.q.s)){r.k='休';r.u=o.u<-1.8?o.u:null}else if(Math.abs(o.u-cv)<1&&o.l<cv)r.V.push(o.q);else if(o.l>cv+.5)r.P.push(o)}
-  const uk=med(R.filter(r=>r.u).map(r=>r.u))||-2.3,cars=new Set(ctx.cars||[]),known=ctx.names||[],W=ctx.words||[],far=[1e9,-1e9];let n=0; // far:場所の欄で、字のある幅
+  const nw=med(N.map(q=>q.w)),nh=med(N.map(q=>q.h)),R=N.map(q=>({q,k:'',h:'',hc:1,V:[],P:[],M:[]})),rest=L.filter(q=>!q.off&&!has(q)&&q.w>.3*pt(q.y)&&q.h<2.2*pt(q.y)).map(q=>({q,...at(q)})),num=t=>/^[0-9０-９一ー\-—]{1,3}$/.test(t),dg=rest.filter(o=>o.r>=0&&o.u>1&&/\d/.test(o.q.s)&&num(o.q.s)).map(o=>o.u).sort((a,b)=>a-b),cv=med(dg.map(u=>dg.filter(x=>Math.abs(x-u)<.6)).sort((a,b)=>b.length-a.length||a[0]-b[0])[0]||[])||3.2; // cv:車両の番号がいちばん多く並ぶ列
+  for(const o of rest){if(o.r<0)continue;const r=R[o.r];if(o.u<-1.2&&/休/.test(o.q.s)&&o.u>-4||o.u<-.3&&/休./.test(o.q.s)){r.k='休';r.u=o.u<-1.8?o.u:null}else if(Math.abs(o.u-cv)<1&&o.l<cv)r.V.push(o.q);else if(o.l>cv+.5)r.P.push(o);else if(o.u<-1.2&&o.u>-3.2&&!HEAD.test(o.q.s))r.M.push(o)}
+  const kh=L.find(q=>/勤怠/.test(q.s)&&q.y<N[0].y&&!q.tall),kt=kh?.at.filter(e=>'勤怠'.includes(e[0])).map(e=>(e[1]+.5)/kh.T),uk=med(R.filter(r=>r.u).map(r=>r.u))||(kh?(kh.x+((kt[0]+kt.at(-1))/2-.5)*kh.w-xn(kh.y))/pt(kh.y):0)||-2.3,cars=new Set(ctx.cars||[]),known=ctx.names||[],W=ctx.words||[],far=[1e9,-1e9];let n=0; // far:場所の欄で、字のある幅
   for(const r of R){
     const q=r.q,y=q.y,p=pt(y),s=sl(y);r.g={x:xn(y),y,p,s};
     if(!r.k&&!r.V.length&&!r.P.length){const c={x:xn(y)+uk*p,y:y+s*uk*p,w:1.2*p,h:1.02*p,a:Math.atan(s)},v=await read(c);if(/休/.test(v.s)&&v.c>.5)r.k='休'} // 何も見つからない行は、勤怠の欄を読む
+    if(!r.k){const c={x:xn(y)+uk*p,y:y+s*uk*p,w:p,h:p,a:Math.atan(s)},b=r.M.map(o=>({...o,d:Math.abs(o.u-uk)})).filter(o=>o.d<.62&&o.q.h<1.7*p).sort((a,b)=>a.d-b.d)[0]?.q,m=b||ink(c)?await mark(b||c):null; // 半日の休みと待機の印。字の枠が見つからなくても、書いた跡があれば読む
+      if(m?.s&&(b||m.c>.6)){if(m.s==='P'||m.s==='A'){r.h=m.s;r.hc=m.c}else if(m.c>.6)r.k=m.s==='休'?'休':'待機'}}
     const hit=t=>known.find(k=>k===t)||known.find(k=>base(k)===base(t)),same=hit(q.s);
     if(same){r.n=same;r.nc=1}
     else if(!known.length||q.c>.93&&q.s.length>1){r.n=q.s;r.nc=q.c} // はっきり読めた名前は、一覧になくてもそのまま使う
     else{let w=await word(q,known,2.2);
       if(!known.includes(w.s)){const c={...q,x:xn(y),w:nw,h:nh},v={...c,...await read(c)},z=hit(v.s);w=z?{s:z,c:.9}:await word(v,known,2.2);if(!known.includes(w.s)){const F=known.map(k=>[k,near(k,q.s,v.s)]).sort((a,b)=>b[1]-a[1]);w=F[0][1]>=.5&&F[0][1]>(F[1]?.[1]||0)?{s:F[0][0],c:.55}:{s:v.c>q.c&&KAN.test(v.s)?v.s:q.s,c:v.s===q.s?q.c:Math.min(.5,q.c)}}} // 氏名の一部しか囲めていないときは、列の幅で読み直す
       r.n=w.s;r.nc=w.c}
-    if(!r.V.length&&r.k!=='休'){const d=cv*p,c={x:xn(y)+d,y:y+s*d+.14*p,w:1.5*p,h:1.02*p,a:Math.atan(s)},v={...c,...await read(c)};if(/\d/.test(v.s)&&v.c>.7)r.V.push({...v,miss:true})} // 見つからなかった欄は、あるはずの場所を読む
-    r.v='';r.vc=r.V.length?.5:1;
-    for(const v of r.V){const S=soft([...NUM.map(w=>[w,score(v,w)+(cars.size>7?cars.has(w)?1.5:-1.5:0)]),...['一','ー','-','—'].map(w=>[w,score(v,w)])]);const g=greedy(v),far=g-score(v,S[0][0]);if(far<4&&(!r.v||S[0][1]>r.vc)){r.v=/\d/.test(S[0][0])?S[0][0]:'ー';r.vc=S[0][1]*Math.min(1,Math.exp(1-far))}}
-    r.P.sort((a,b)=>a.l-b.l);const T=[];for(const o of r.P){if(o.q.c<.35&&o.q.s.length<2)continue;const w=await word(o.q,W,2.6);if(!W.includes(w.s)&&FOOT.test(w.s))continue;T.push(w);far[0]=Math.min(far[0],o.l);far[1]=Math.max(far[1],o.l+o.q.w/p)}
+    if(!r.V.length&&!r.k){const d=cv*p,c={x:xn(y)+d,y:y+s*d+.14*p,w:1.5*p,h:1.02*p,a:Math.atan(s)},v={...c,...await read(c)};if(r.P.length?/[\dlIL|]/.test(v.s)&&v.c>.4:/\d/.test(v.s)&&v.c>.7)r.V.push({...v,miss:true});else if(r.P.length&&ink(c))r.vc0=.5} // 見つからなかった欄は、あるはずの場所を読む
+    r.v='';r.vc=r.V.length?.5:r.vc0||1;
+    for(const v of r.V){const S=soft([...NUM.map(w=>[w,score(v,w)+(cars.size>7?cars.has(w)?1.5:-1.5:0)]),...['一','ー','-','—'].map(w=>[w,score(v,w)])]);const g=greedy(v),far=g-score(v,S[0][0]);if(far<4&&(!r.v||S[0][1]>r.vc)){r.v=/\d/.test(S[0][0])?S[0][0]:'ー';r.vc=S[0][1]*Math.min(v.miss||g<-.4?.7:1,Math.exp(1-far))}} // miss:あるはずの場所を読んだものと、字がはっきりしないもの（「18」が「14」に見えるなど）は、確かめてもらう
+    r.P.sort((a,b)=>a.l-b.l);const T=[];for(const o of r.P){if(o.q.c<.35&&o.q.s.length<2)continue;for(const q of await parts(o.q,W)){const w=q.word?{s:q.word,c:q.wc}:await word(q,W,2.6,true);if(!w.s||!W.includes(w.s)&&FOOT.test(w.s))continue;T.push(w);far[0]=Math.min(far[0],o.l);far[1]=Math.max(far[1],o.l+o.q.w/p)}}
     r.t=T.map(w=>w.s).join(' ');r.tc=T.length?Math.min(...T.map(w=>w.c)):1;
-    if(r.k==='休'&&r.tc<.6){r.t='';r.tc=1}
-    if(r.k==='休'||/^(タイキ|待機)$/.test(r.t)){if(r.vc<.9||r.v==='ー')r.v='';if(!r.v)r.vc=1} // 休みと待機の人に、車両の番号は無い
+    if(r.k&&r.tc<.6){r.t='';r.tc=1}if(!r.k&&/^(自宅)?(タイキ|待機)$/.test(r.t))r.k='待機';
+    if(r.k){if(r.vc<.9||r.v==='ー')r.v='';if(!r.v)r.vc=1} // 休みと待機の人に、車両の番号は無い
     say('step',{n:.85+.15*++n/R.length});
   }
-  const top=N[0].y-.55*pt(N[0].y),H=L.filter(q=>q.y-sl(q.y)*(q.x-xn(q.y))<top&&!q.tall&&/[\d月日時]/.test(q.s.normalize('NFKC'))).sort((a,b)=>a.x-b.x).map(q=>q.s).join(' ').normalize('NFKC'),mo=/(\d{1,2})\s*月/.exec(H),d=/(\d{1,2})\s*日/.exec(H),wd=/日[^月火水木金土日\d]{0,4}([月火水木金土日])/.exec(H),tm=/(\d{1,2})\s*[:;.]?\s*([0-5]\d)\s*時/.exec(H)||/(\d{1,2})\s*[:;.]\s*([0-5]\d)/.exec(H);
-  return{m:mo?+mo[1]:null,d:d&&+d[1]>0&&+d[1]<32?+d[1]:null,w:wd?wd[1]:'',at:tm&&+tm[1]<24&&+tm[2]<60?`${+tm[1]}:${tm[2]}`:'',cols:[[-nw/2/p0-.3,nw/2/p0+.3],[cv-1,cv+1],far[1]>far[0]?[far[0]-.3,Math.min(far[1]+.3,far[0]+7)]:[cv+2,cv+7]],rows:R.map(({n,nc,k,v,vc,t,tc,g})=>({n,nc,k,v,vc,t,tc,g})),head:H}; // cols:氏名、車両、場所の欄の範囲（行の間隔を 1 とする）
+  const top=N[0].y-.55*pt(N[0].y),HL=L.filter(q=>q.y-sl(q.y)*(q.x-xn(q.y))<top&&!q.tall).sort((a,b)=>a.x-b.x),H=HL.filter(q=>/[\d月日時]/.test(q.s.normalize('NFKC'))).map(q=>q.s).join(' ').normalize('NFKC').replace(/[(|lI\/!\\\[]\s*(?=[0-2]\s*月)/g,'1').replace(/(月\s*)[(|lI\/!\\\[]\s*(?=\d\s*日)/g,(m,a)=>a+'1'),at0=await clock(HL),mo=/(\d{1,2})\s*月/.exec(H),d=/(\d{1,2})\s*日/.exec(H),wd=/日[^月火水木金土日\d]{0,4}([月火水木金土日])/.exec(H);
+  return{m:mo?+mo[1]:null,d:d&&+d[1]>0&&+d[1]<32?+d[1]:null,w:wd?wd[1]:'',at:at0,cols:[[-nw/2/p0-.3,nw/2/p0+.3],[cv-1,cv+1],far[1]>far[0]?[far[0]-.3,Math.min(far[1]+.3,far[0]+7)]:[cv+2,cv+7]],rows:R.map(({n,nc,k,h,hc,v,vc,t,tc,g})=>({n,nc,k,h,hc,v,vc,t,tc,g})),head:H}; // cols:氏名、車両、場所の欄の範囲（行の間隔を 1 とする）
 }

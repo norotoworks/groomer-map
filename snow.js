@@ -3,10 +3,9 @@
 window.SNOW=(()=>{
 'use strict';
 // スロープ名の先頭の数字は、スキー場の公式のコース番号と同じ。番号から、アプリのコースを決める
-const NUM={1:'やまびこゲレンデAコース',2:'やまびこゲレンデBコース',3:'やまびこゲレンデCコース',4:'やまびこゲレンデDコース',5:'やまびこゲレンデEコース',6:'小毛無ゲレンデAコース',7:'小毛無ゲレンデBコース',8:'上ノ平ゲレンデ',9:'上ノ平ゲレンデファミリーレーン',10:'パラダイスゲレンデ',13:'水無ゲレンデAコース',14:'水無ゲレンデBコース',15:'ブナ林コース',16:'シュナイダーコース',17:'チャレンジコース',19:'ユートピアAコース',22:'牛首コース',23:'黒鞍コース',
-  24:'カンダハー東コース',25:'カンダハー西コース', // 番号の名前は24が西、25が東。地図のデータでは西側の線に「東」と付いているので、場所に合わせて結ぶ
-  26:'スカイラインコース',27:'グランプリコース',28:'ジャンピングコース',29:'日影ゲレンデAコース',31:'日影のカベ',32:'伊勢宮ゲレンデ',33:'長坂ゲレンデ',34:'向林コース',35:'柄沢ゲレンデ',36:'はちまんコース',37:'林間コース（ショートカット）',39:'クマタカコース',40:'キツネコース',41:'柄沢連絡コース',42:'カモシカコース',43:'タヌキコース',44:'ウサギコース'};
-const OFF={11:'湯の峰ゲレンデ',12:'湯の峰ゲレンデBコース',18:'チャレンジ39度のカベ',20:'ユートピアBコース',21:'林間コース',30:'日影ゲレンデBコース',38:'長坂連絡コース'}; // アプリの地図に線がないコース
+const NUM={1:'やまびこゲレンデAコース',2:'やまびこゲレンデBコース',3:'やまびこゲレンデCコース',4:'やまびこゲレンデDコース',5:'やまびこゲレンデEコース',6:'小毛無ゲレンデAコース',7:'小毛無ゲレンデBコース',8:'上ノ平ゲレンデ',9:'上ノ平ゲレンデファミリーレーン',10:'パラダイスゲレンデ',13:'水無ゲレンデAコース',14:'水無ゲレンデBコース',15:'ブナ林コース',16:'シュナイダーコース',17:'チャレンジコース',19:'ユートピアAコース',22:'牛首コース',23:'黒鞍コース',24:'カンダハー西コース',25:'カンダハー東コース',26:'スカイラインコース',27:'グランプリコース',28:'ジャンピングコース',29:'日影ゲレンデAコース',31:'日影のカベ',32:'伊勢宮ゲレンデ',33:'長坂ゲレンデ',34:'向林コース',35:'柄沢ゲレンデ',36:'はちまんコース',37:'林間コース（ショートカット）',39:'クマタカコース',40:'キツネコース',41:'柄沢連絡コース',42:'カモシカコース',43:'タヌキコース',44:'ウサギコース'};
+const ADD={11:'湯の峰ゲレンデ',18:'チャレンジ39度のカベ',20:'ユートピアBコース',21:'林間コース',30:'日影ゲレンデBコース'}; // 地図のデータに線がないコース。区切りの線を読み込んだときだけ、その形で加える
+const OFF={...ADD,12:'湯の峰ゲレンデBコース',38:'長坂連絡コース'};Object.assign(NUM,ADD); // OFF:アプリの地図に線がないコースの名前
 const num=n=>+/^\s*0*(\d{1,3})(?!\d)/.exec(n)?.[1]||0,guess=n=>NUM[num(n)]||null,off=n=>OFF[num(n)]||'';
 const key=n=>{const m=/^\s*0*(\d{1,3})(?:_(\d{1,2})(?![\dA-Za-z]))?(?!\d)/.exec(n);return m?m[1]+(m[2]?'_'+m[2]:''):''}; // 「39_1」と「39_2」のように分かれているものは、別のスロープとして扱う
 
@@ -74,6 +73,20 @@ function pair(R,Z){ // 記録の行と線を結ぶ。番号が同じものを、
   for(const r of R){const k=key(r[0]);Z.forEach((z,i)=>{const on=!!k&&z.k===k,or=!!k&&z.o.includes(k),e=r[2]>0?Math.abs(Math.log(z.a/r[2])):on?0:9;if(z.k&&!on&&!or)return;if(e<=(on?z.o.length?.06:.3:or?.06:.015))L.push([e+(on?0:or?.004:1),r[0],i])})}
   for(const[,n,i]of L.sort((a,b)=>a[0]-b[0]))if(!M.has(n)&&!U.has(i)){M.set(n,Z[i]);U.add(i)}return M;
 }
+function ranges(Z,L,to){ // 区切りの線を、アプリのコースごとにまとめる {コース:[線,…]}　L:読み込んだ日　to:選び直したコース
+  const N=new Map(),U=new Set(); // N:CSVの面積で確かめられたスロープ名　U:その番号
+  for(const e of L.slice(0,40))for(const[n,z]of pair(e.r,Z))if(!N.has(z)&&!U.has(key(n))){N.set(z,n);U.add(key(n))}
+  const left=Z.filter(z=>N.has(z)&&z.k&&!U.has(z.k)).map(z=>z.k); // 推定の番号が違っていて、余った番号
+  const at=z=>{const n=N.get(z);if(n!==undefined)return Object.prototype.hasOwnProperty.call(to,n)?to[n]:guess(n);if(!U.has(z.k))return guess(z.k);
+    const i=left.findIndex(k=>z.o.includes(k));return i<0?null:guess(left.splice(i,1)[0])}; // 番号をほかの線に取られたら、余った番号にする
+  const R={};for(const z of Z){const c=at(z);if(c)(R[c]??=[]).push(z)}return R;
+}
+function clip(z,[x,y,u,v]){ // 線で切って、(u,v) の向きと反対の側だけを残す
+  const d=(a,b)=>(a-x)*u+(b-y)*v,q={...z,p:[],a:0,b:[1e9,1e9,-1e9,-1e9]};let len=0;
+  z.p.forEach((p,k)=>{const r=[],s=z.p.some((o,j)=>j!==k&&within({p:[o]},p[0],p[1]))?-1:1;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const a=d(p[j],p[j+1]),b=d(p[i],p[i+1]);if((a>0)!==(b>0)){const t=a/(a-b);r.push(p[j]+t*(p[i]-p[j]),p[j+1]+t*(p[i+1]-p[j+1]))}if(b<=0)r.push(p[i],p[i+1])}
+    if(r.length<6)return;q.p.push(r);q.a+=s*areaOf(r)/1e4;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2){len+=Math.hypot(r[i]-r[j],r[i+1]-r[j+1]);q.b=[Math.min(q.b[0],r[i]),Math.min(q.b[1],r[i+1]),Math.max(q.b[2],r[i]),Math.max(q.b[3],r[i+1])]}});
+  if(!(q.a>.001))return z;q.w=Math.round(2e5*q.a/len)/10;q.a=Math.round(q.a*1e3)/1e3;q.m=wide(q);return q;
+}
 const byNum=(a,b)=>(num(a.n)||999)-(num(b.n)||999)||a.n.localeCompare(b.n,'ja',{numeric:true});
-return{num,key,guess,off,zones,pair,near,within,parse,decode,when,rows,join,byNum,keys:Object.values(NUM)};
+return{num,key,guess,off,zones,pair,ranges,clip,near,within,parse,decode,when,rows,join,byNum,keys:Object.values(NUM),add:Object.values(ADD)};
 })();

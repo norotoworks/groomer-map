@@ -52,6 +52,7 @@ dem=base64.b64encode(np.round(G*10).astype('<u2').tobytes()).decode()
 fix=lambda n:n and n.replace('日陰','日影').replace('上の平','上ノ平').replace('ユートピアA コース','ユートピアAコース').replace('奥志賀公園栄線','')
 inf=json.load(open('ov_infrastructure.json')); lu=json.load(open('ov_land_use.json'))
 line=lambda g:[round(v,1) for q in g.simplify(3e-6).coords for v in xy(*q[:2])]
+EW={'カンダハー東コース':'カンダハー西コース','カンダハー西コース':'カンダハー東コース'} # 元のデータの名前は、実際の東西と逆
 lifts=[];pyl=[];co={};un=[];area=None
 for r in inf:
     if r['subtype']!='aerialway': continue
@@ -65,7 +66,7 @@ for r in lu:
     if g.centroid.x<138.44: continue
     if r['class']=='winter_sports': area=[round(v) for q in g.exterior.simplify(2e-5).coords for v in xy(*q[:2])]
     elif r['class']=='downhill':
-        n=fix((r['names'] or {}).get('primary'))
+        n=fix((r['names'] or {}).get('primary')); n=EW.get(n,n)
         d=dict(r['source_tags'])['piste:difficulty']
         if n: co.setdefault(n,[d,[]])[1].append(g)
         else: un.append(line(g))
