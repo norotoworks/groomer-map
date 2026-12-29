@@ -1,13 +1,14 @@
 /* SnowSatから保存したCSV（スロープごとの平均積雪）を読んで、前の記録と比べる。画面と保存は app.js。
-   読んだ中身は端末の中だけに置く。スロープの名前や数字を、このファイルや見本に書かない */
+   読んだ中身は端末の中だけに置く。スロープの名前や数字、区切りの線を、このファイルや見本に書かない */
 window.SNOW=(()=>{
 'use strict';
 // スロープ名の先頭の数字は、スキー場の公式のコース番号と同じ。番号から、アプリのコースを決める
 const NUM={1:'やまびこゲレンデAコース',2:'やまびこゲレンデBコース',3:'やまびこゲレンデCコース',4:'やまびこゲレンデDコース',5:'やまびこゲレンデEコース',6:'小毛無ゲレンデAコース',7:'小毛無ゲレンデBコース',8:'上ノ平ゲレンデ',9:'上ノ平ゲレンデファミリーレーン',10:'パラダイスゲレンデ',13:'水無ゲレンデAコース',14:'水無ゲレンデBコース',15:'ブナ林コース',16:'シュナイダーコース',17:'チャレンジコース',19:'ユートピアAコース',22:'牛首コース',23:'黒鞍コース',
   24:'カンダハー東コース',25:'カンダハー西コース', // 番号の名前は24が西、25が東。地図のデータでは西側の線に「東」と付いているので、場所に合わせて結ぶ
-  26:'スカイラインコース',27:'グランプリコース',28:'ジャンピングコース',29:'日影ゲレンデAコース',31:'日影のカベ',32:'伊勢宮ゲレンデ',33:'長坂ゲレンデ',34:'向林コース',35:'柄沢ゲレンデ',36:'はちまんコース',39:'クマタカコース',40:'キツネコース',41:'柄沢連絡コース',42:'カモシカコース',43:'タヌキコース',44:'ウサギコース'};
-const OFF={12:'湯の峰ゲレンデBコース',18:'チャレンジ39°のカベ',20:'ユートピアBコース',21:'林間コース',30:'日影ゲレンデBコース',38:'長坂連絡コース'}; // アプリの地図に線がないコース
+  26:'スカイラインコース',27:'グランプリコース',28:'ジャンピングコース',29:'日影ゲレンデAコース',31:'日影のカベ',32:'伊勢宮ゲレンデ',33:'長坂ゲレンデ',34:'向林コース',35:'柄沢ゲレンデ',36:'はちまんコース',37:'林間コース（ショートカット）',39:'クマタカコース',40:'キツネコース',41:'柄沢連絡コース',42:'カモシカコース',43:'タヌキコース',44:'ウサギコース'};
+const OFF={11:'湯の峰ゲレンデ',12:'湯の峰ゲレンデBコース',18:'チャレンジ39度のカベ',20:'ユートピアBコース',21:'林間コース',30:'日影ゲレンデBコース',38:'長坂連絡コース'}; // アプリの地図に線がないコース
 const num=n=>+/^\s*0*(\d{1,3})(?!\d)/.exec(n)?.[1]||0,guess=n=>NUM[num(n)]||null,off=n=>OFF[num(n)]||'';
+const key=n=>{const m=/^\s*0*(\d{1,3})(?:_(\d{1,2})(?![\dA-Za-z]))?(?!\d)/.exec(n);return m?m[1]+(m[2]?'_'+m[2]:''):''}; // 「39_1」と「39_2」のように分かれているものは、別のスロープとして扱う
 
 function split(t,s){ // CSVを行と列に分ける。" で囲んだ中の区切りと改行は、そのまま読む
   const R=[];let r=[],v='',q=false;
@@ -45,6 +46,34 @@ function join(Q){ // 1つのコースが、いくつかのスロープに分か�
   Q=Q.filter(q=>q.d!==null);if(!Q.length)return null;const mean=(k,L)=>{let s=0,w=0;for(const q of L){const g=q.a>0?q.a:1;s+=q[k]*g;w+=g}return s/w},D=Q.filter(q=>q.p);
   return{d:mean('d',Q),ok:Q.every(q=>q.ok),dd:D.length?mean('dd',D):null,dk:D.length===Q.length&&D.every(q=>q.dk)};
 }
+/* 区切りの線。スロープごとの形を書いたファイル（GeoJSON）で、使う人が自分の端末で読み込む。線はこのアプリに入れない */
+const areaOf=p=>{let a=0;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2)a+=p[j]*p[i+1]-p[i]*p[j+1];return Math.abs(a/2)};
+function near(z,x,y){ // 点から、いちばん近い線までの長さ(m)
+  let d=1e9;for(const p of z.p)for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const ax=p[j],ay=p[j+1],dx=p[i]-ax,dy=p[i+1]-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));d=Math.min(d,Math.hypot(x-ax-t*dx,y-ay-t*dy))}return d;
+}
+function within(z,x,y){let r=false;for(const p of z.p)for(let i=0,j=p.length-2;i<p.length;j=i,i+=2)if((p[i+1]>y)!==(p[j+1]>y)&&x<(p[j]-p[i])*(y-p[i+1])/(p[j+1]-p[i+1])+p[i])r=!r;return r} // 抜けている所は、外とみる
+function wide(z){ // 名前と値を置く所。横と縦に切ってみて、線からいちばん離れた所を探す
+  let q=[z.p[0][0],z.p[0][1],-1e9];const b=z.b,at=(x,y)=>{const d=within(z,x,y)?near(z,x,y):-1;if(d>q[2])q=[x,y,d]};
+  for(let k=0;k<24;k++)for(const o of[0,1]){const v=b[1-o]+(b[3-o]-b[1-o])*(k+.5)/24,X=[];
+    for(const p of z.p)for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const a=p[j+1-o],c=p[i+1-o];if((a>v)!==(c>v))X.push(p[j+o]+(v-a)/(c-a)*(p[i+o]-p[j+o]))}
+    X.sort((a,b)=>a-b);for(let i=0;i+1<X.length;i+=2){const m=(X[i]+X[i+1])/2;if(o)at(v,m);else at(m,v)}}
+  for(let s=q[2]/2;s>.5;s/=2)for(let o=null;o!==q;){o=q;for(let k=0;k<8;k++)at(o[0]+s*Math.cos(k*Math.PI/4),o[1]+s*Math.sin(k*Math.PI/4))}
+  return[Math.round(q[0]),Math.round(q[1])];
+}
+function zones(t,xy){ // [{k:番号,o:ほかにありうる番号,n:名前,a:広さha,w:平均の幅m,p:[輪,…],b:範囲,m:名前を置く所}]。輪は[x,y,x,y,…]。線のファイルでなければ null
+  let j;try{j=JSON.parse(String(t).replace(/^\uFEFF/,''))}catch(e){return null}const O=[];let all=0;
+  const ring=q=>{if(!Array.isArray(q))return null;const r=[];for(const c of q){const[x,y]=xy(+c?.[1],+c?.[0]);if(!(Math.abs(x)<3e4&&Math.abs(y)<3e4))return null;r.push(Math.round(x*10)/10,Math.round(y*10)/10)}
+    const n=r.length;if(n>2&&r[0]===r[n-2]&&r[1]===r[n-1])r.length=n-2;all+=r.length;return r.length>5&&all<4e5?r:null};
+  for(const f of(Array.isArray(j?.features)?j.features:[]).slice(0,400)){const g=f?.geometry,q=f?.properties||{},z={k:key(String(q.no??'')),o:(Array.isArray(q.or)?q.or:[]).map(v=>key(String(v))).filter(Boolean),n:String(q.name??'').trim().slice(0,40),a:0,w:0,p:[]};let len=0;
+    for(const s of g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'&&Array.isArray(g.coordinates)?g.coordinates:[]){const R=(Array.isArray(s)?s:[]).map(ring);if(!R[0])continue;R.forEach((r,i)=>{if(!r)return;z.p.push(r);z.a+=areaOf(r)*(i?-1:1)/1e4;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2)len+=Math.hypot(r[i]-r[j],r[i+1]-r[j+1])})}
+    if(!(z.a>.001))continue;z.w=Math.round(2e5*z.a/len)/10;z.a=Math.round(z.a*1e3)/1e3;z.b=[1e9,1e9,-1e9,-1e9];for(const p of z.p)for(let i=0;i<p.length;i+=2){z.b=[Math.min(z.b[0],p[i]),Math.min(z.b[1],p[i+1]),Math.max(z.b[2],p[i]),Math.max(z.b[3],p[i+1])]}z.m=wide(z);O.push(z)}
+  return O.length?O:null;
+}
+function pair(R,Z){ // 記録の行と線を結ぶ。番号が同じものを、面積でも確かめる。番号がはっきりしない線は、面積がほぼ同じときだけ使う
+  const L=[],M=new Map(),U=new Set();
+  for(const r of R){const k=key(r[0]);Z.forEach((z,i)=>{const on=!!k&&z.k===k,or=!!k&&z.o.includes(k),e=r[2]>0?Math.abs(Math.log(z.a/r[2])):on?0:9;if(z.k&&!on&&!or)return;if(e<=(on?z.o.length?.06:.3:or?.06:.015))L.push([e+(on?0:or?.004:1),r[0],i])})}
+  for(const[,n,i]of L.sort((a,b)=>a[0]-b[0]))if(!M.has(n)&&!U.has(i)){M.set(n,Z[i]);U.add(i)}return M;
+}
 const byNum=(a,b)=>(num(a.n)||999)-(num(b.n)||999)||a.n.localeCompare(b.n,'ja',{numeric:true});
-return{num,guess,off,parse,decode,when,rows,join,byNum,keys:Object.values(NUM)};
+return{num,key,guess,off,zones,pair,near,within,parse,decode,when,rows,join,byNum,keys:Object.values(NUM)};
 })();
