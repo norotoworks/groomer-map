@@ -196,6 +196,7 @@ async function table(L,ctx){
     if(r.k){if(r.vc<.9||r.v==='ー')r.v='';if(!r.v)r.vc=1} // 休みと待機の人に、車両の番号は無い
     say('step',{n:.85+.15*++n/R.length});
   }
+  if(far[1]>far[0])for(const r of R)if(!r.t&&!r.k&&r.V.length&&r.tc===1){const{x,y,p,s}=r.g,d=(far[0]+1)*p;if(ink({x:x+d,y:y+s*d+.14*p,w:2*p,h:1.02*p,a:Math.atan(s)}))r.tc=.5} // 場所を読めていないのに、書いた跡があるときは、確かめてもらう
   const top=N[0].y-.55*pt(N[0].y),HL=L.filter(q=>q.y-sl(q.y)*(q.x-xn(q.y))<top&&!q.tall).sort((a,b)=>a.x-b.x),H=HL.filter(q=>/[\d月日時]/.test(q.s.normalize('NFKC'))).map(q=>q.s).join(' ').normalize('NFKC').replace(/[(|lI\/!\\\[]\s*(?=[0-2]\s*月)/g,'1').replace(/(月\s*)[(|lI\/!\\\[]\s*(?=\d\s*日)/g,(m,a)=>a+'1'),at0=await clock(HL),mo=/(\d{1,2})\s*月/.exec(H),d=/(\d{1,2})\s*日/.exec(H),wd=/日[^月火水木金土日\d]{0,4}([月火水木金土日])/.exec(H);
   return{m:mo?+mo[1]:null,d:d&&+d[1]>0&&+d[1]<32?+d[1]:null,w:wd?wd[1]:'',at:at0,cols:[[-nw/2/p0-.3,nw/2/p0+.3],[cv-1,cv+1],far[1]>far[0]?[far[0]-.3,Math.min(far[1]+.3,far[0]+7)]:[cv+2,cv+7]],rows:R.map(({n,nc,k,h,hc,v,vc,t,tc,g})=>({n,nc,k,h,hc,v,vc,t,tc,g})),head:H}; // cols:氏名、車両、場所の欄の範囲（行の間隔を 1 とする）
 }

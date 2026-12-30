@@ -368,7 +368,7 @@ const DIM=[0,.18,.34,.5,.64]; // 夜の明るさ 5 段階。黒い幕を重ね�
 function applyMode(){
   const n=set.mode==='night'||(set.mode!=='day'&&sunAlt(Date.now())<-3);
   document.documentElement.style.setProperty('--dim',n?DIM[5-set.lum]:0);if(n===night&&document.documentElement.dataset.m)return;
-  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();if(deep)snowHud();if(shift)tintHud();
+  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#17110b':'#26282b';stale=dirty=true;if(past?.z)zHud();if(deep)snowHud();if(shift)tintHud();
 }
 const lightFields=()=>{const[u,d]=sunTimes();return`<div class="seg">${[['auto','自動'],['day','標準'],['night','夜']].map(([k,n])=>`<button data-a="mode" data-v="${k}" aria-pressed="${set.mode===k}">${n}</button>`).join('')}</div><p>${set.mode==='auto'?`日の入りのあと暗くなると「夜」に、朝明るくなると「標準」に変わります。今日の日の出は ${hm(u)}、日の入りは ${hm(d)} です。`:set.mode==='night'?'いつも夜の表示にします。':'いつも標準の表示にします。'}</p>
   <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>
@@ -422,13 +422,24 @@ const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),areaP=pathOf([M.area]),l
 const foot=()=>['ebar','pbar','zbar','nbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
 // ホーム画面から開くと、iPhoneの側の都合で、ページの高さが画面より時計の所の分だけ短いことがある。下の端はアプリからは使えないので、そのぶん下のバーをよける余白をなくす
 function cutOff(){if(document.activeElement?.matches?.('input,textarea,select'))return;const W=innerWidth,H=innerHeight,s=self.screen||{},d=(W<H?Math.max(s.width,s.height):Math.min(s.width,s.height))-H;document.documentElement.classList.toggle('cut',!!navigator.standalone&&d>30&&d<110)}
+let wholeAt=''; // はじめの画面の地図を動かしていないうちは、窓の大きさが変わるたびに、全体が入るように合わせ直す
+const camKey=()=>[cam.x,cam.y,cam.s,cam.rot].join();
 function resize(){
-  cutOff();  vw=innerWidth;vh=innerHeight;dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
+  const kept=wholeAt===camKey();cutOff();document.documentElement.classList.remove('bare');  vw=innerWidth;vh=innerHeight;dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
   const F=foot(),T=$('top').hidden?0:$('top').offsetHeight,B=F.offsetHeight;
   const side=innerHeight<=520&&innerWidth>innerHeight,sw=side?F.offsetWidth:0;
   document.documentElement.style.setProperty('--under',T+'px');document.documentElement.style.setProperty('--barh',(side?0:B)+'px');document.documentElement.style.setProperty('--sidew',sw+'px');
-  free=[0,T,vw-sw,vh-(side?0:B)];A=[(free[0]+free[2])/2,free[1]+(free[3]-free[1])*(shift&&!still()?.6:.5)];
-  stale=dirty=true;room();
+  free=[0,T,vw-sw,vh-(side?0:B)];bezel(!$('start').hidden||!$('ibar').hidden);A=[(free[0]+free[2])/2,free[1]+(free[3]-free[1])*(shift&&!still()?.6:.5)];
+  if(kept&&!$('start').hidden)whole();stale=dirty=true;room();
+}
+/* はじめの画面では、地図を計器盤の窓にはめる。枠の絵は style.css の #mapf i で、ここでは窓の場所を決めて、まわりを金属の板でふさぐ */
+let bz='';
+function bezel(on){
+  const f=$('mapf'),D=document.documentElement,[,,W,H]=free;f.hidden=!on;if(!on){D.classList.remove('home','low','bare');return}
+  const p=getComputedStyle(f),n=k=>parseFloat(p['padding'+k])||0,side=W<vw,x=n('Left')+16.5,y=Math.max(n('Top')-9,3)+17,a=W-x-15-(side?0:n('Right')),b=H-y-(side?n('Bottom')+18:19),k=[W,H,x,y,a,b].join();
+  D.classList.add('home');D.classList.toggle('low',b<128);D.classList.toggle('bare',b<44);if(b<44){f.hidden=true;return}free=[x,y,x+a,y+b];if(bz===k)return;bz=k;
+  D.style.setProperty('--wy',y+'px');D.style.setProperty('--wr',vw-x-a+'px');const at=(l,t,w,h)=>`left:${l}px;top:${t}px;width:${w}px;height:${h}px`,m=8;
+  f.innerHTML=[[0,0,W,y-m],[0,y-m,x-m,b+2*m],[x+a+m,y-m,W-x-a-m,b+2*m],[0,y+b+m,W,H-y-b-m+(side?0:2)]].map(([l,t,w,h])=>`<b style="${at(l,t,w,h)};background-position:${-l}px ${-t}px"></b>`).join('')+`<i style="${at(x,y,a,b)}"></i>`;
 }
 function room(){ // 狭い画面に警告が出たら、拡大と縮小から順に隠して、シャットダウンと重ならないようにする
   const t=$('tools'),p=$('photo'),box=e=>e.getBoundingClientRect(),over=(a,q)=>a.width&&q.width&&q.bottom+6>a.top&&q.top<a.bottom&&q.right+4>a.left&&q.left<a.right;t.classList.remove('slim','gone');p.classList.remove('gone');if(over(box(p),box(foot())))p.classList.add('gone');
@@ -531,7 +542,7 @@ function frame(){
   if(V&&!past&&!deep){const t=aimed();if(t){const q=toScr(t.x,t.y),w=toScr(V.x,V.y);g.save();g.setLineDash([10,8]);g.lineCap='round';for(const[c,l]of[[K.halo,6],[K.mark,3]]){g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(...w);g.lineTo(...q);g.stroke()}g.restore()}}
   if(V)drawVeh(V);
   // 縮尺
-  const u=[10,20,50,100,200,500,1000].find(v=>v*cam.s>56)||1000,L=u*cam.s,sx=14+parseFloat(getComputedStyle(foot()).paddingLeft||0)-10,sy=free[3]-16;
+  const u=[10,20,50,100,200,500,1000].find(v=>v*cam.s>56)||1000,L=u*cam.s,sx=$('mapf').hidden?14+parseFloat(getComputedStyle(foot()).paddingLeft||0)-10:free[0]+14,sy=free[3]-($('mapf').hidden?16:13);
   g.strokeStyle=K.halo;g.lineWidth=5;g.beginPath();g.moveTo(sx,sy);g.lineTo(sx+L,sy);g.stroke();g.strokeStyle=K.txt;g.lineWidth=2;g.stroke();
   g.textAlign='left';g.font=`600 13px ${F}`;g.lineWidth=4;g.strokeStyle=K.halo;const lt=u<1000?u+' m':'1 km';g.strokeText(lt,sx,sy-12);g.fillStyle=K.txt;g.fillText(lt,sx,sy-12);
   g.font=`500 10px ${F}`;g.lineWidth=3;g.fillStyle=K.txt3;['© OpenStreetMap contributors',...(shot?['写真：国土地理院']:[])].forEach((t,i)=>{g.strokeText(t,sx+L+10,sy-13*i);g.fillText(t,sx+L+10,sy-13*i)});
@@ -724,10 +735,10 @@ function mstat(k,m=mach){ // 整備までの残り。lv 0:まだ 1:もうすぐ 
 const dues=(lv,m=mach)=>Object.keys(MK).map(k=>({k,...mstat(k,m)})).filter(d=>d.lv>=lv);
 let sh=0;
 function machHud(){
-  const h=est(),row=(n,v,lv)=>`<span>${n}</span><b class="lv${lv||0}">${v}</b>`;
-$('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.id===home?'担当車両':'担当外'}</span><b>${esc(mach.name)}</b>${h==null?'':`<em>${h1(h)}<small>h</small></em>`}${old()||mach.no?`<span class="rd">${old()?`<u class="old">${sd(readAt(mach))}の値</u>`:''}${mach.no?`<u>無線 ${esc(mach.no)}</u>`:''}</span>`:''}<i>車両を変える</i>`:'<span>車両</span><b>未登録</b><i>番号を登録する</i>';
+  const h=est();
+$('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.id===home?'担当車両':'担当外'}</span><b>${esc(mach.name)}</b>${h==null?'':`<p><u>稼働時間${old()?`<small class="old">${sd(readAt(mach))}の値</small>`:''}</u><em>${h1(h)}<small>h</small></em></p>`}${mach.no?`<p><u>無線</u><strong>${esc(mach.no)}</strong></p>`:''}<i>車両を変える</i>`:'<span>車両</span><b>未登録</b><i>番号を登録する</i>';
   $('smach').innerHTML=mach.g==null&&mach.o==null?'<span>アワメーターと前回の整備を入れると、グリスアップとオイル交換の時期を知らせます</span>'
-    :Object.keys(MK).map(k=>{const s=mstat(k);return row(MK[k],s?s.t:mach[k]==null?'前回が未登録':'–',s?.lv)}).join('');
+    :Object.keys(MK).map(k=>{const s=mstat(k),[a,b]=(s?s.t:mach[k]==null?'前回が未登録':'–').split('（');return`<span class="lcd lv${s?.lv||0}"><span>${MK[k]}</span><b>${a.replace(/[\d,.]+/,'<em>$&</em>')}${b?`<small>（${b}</small>`:''}</b></span>`}).join('');
   planHud();const H=$('start').offsetHeight;if(H&&H!==sh){sh=H;resize()}
 }
 function endIdle(to=inow()){const i=shift.idle;if(!i)return;shift.idles.push({k:i.k,t:i.t,to:Math.round(to),v:eng().v});shift.idle=null}
@@ -1053,8 +1064,10 @@ function machTab(keep){
 /* ---------- 作業の開始と終了 ---------- */
 function layout(){
   const m=still()||ar,p=!m&&parked();$('top').hidden=$('bar').hidden=$('quick').hidden=$('power').hidden=!shift||!!m||!!p;$('ibar').hidden=!p;$('start').hidden=!!shift||!!m;$('ebar').hidden=!edit;$('pbar').hidden=!past||!!past.z;$('zbar').hidden=!past?.z;$('nbar').hidden=!deep;$('lbar').hidden=!pick;$('abar').hidden=$('ar').hidden=!ar;$('tools').hidden=!shift&&!m||!!ar||!!p;$('notice').style.display=m?'none':'';
-  if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize()}
-function whole(){fit([-2300,-1850,2300,2350],14)}
+  if(!shift){$('notice').hidden=$('alert').hidden=true;document.documentElement.classList.remove('hz');$('notice').dataset.h=''}machHud();idleHud();hud();resize();
+  const s=SCENE.find(i=>!$(i).hidden)||'';if(s!==scene){if(scene)lightUp(document.querySelectorAll(LCDS[s]||`#${s}>*`));scene=s}}
+let scene='';const SCENE=['ebar','pbar','zbar','nbar','lbar','abar','ibar','start','top'],LCDS={start:'#scar>*,#splan>*,#smach .lcd>*',ibar:'#iring>*,#iside>*,#iplan>*,#ibar .trio>*'}; // 画面が替わったら、新しい画面の液晶を点灯させる
+function whole(){fit([-2300,-1850,2300,2350],14);wholeAt=camKey()}
 function begin(){
   unlock();autoPlan();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
   layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
@@ -1114,11 +1127,34 @@ function report(s){
 
 /* ---------- 下から出る画面 ---------- */
 let tab='task',openC=null,filt=0,find1=null; // find1:右上の「探す」を押したときに、かき直す画面
-function sheet(title,html,o={}){$('toast').hidden=true;$('shead').textContent=title;$('sbody').innerHTML=html;$('tabs').hidden=!o.tabs;$('sheet').classList.toggle('short',!!o.short);$('sheet').classList.toggle('full',!!o.full);$('sbody').classList.toggle('lk',!!o.lock&&guarded()&&!freed);find1=o.find||null;$('sfind').hidden=!find1;$('sfind').setAttribute('aria-pressed',ropen);$('sheet').hidden=$('shade').hidden=false;sheetTime();if(!o.keep){$('sbody').scrollTop=0;dirTo=null}dirMark();
+function sheet(title,html,o={}){const was=!$('sheet').hidden&&$('shead').textContent;$('toast').hidden=true;$('shead').textContent=title;$('sbody').innerHTML=html;$('tabs').hidden=!o.tabs;$('sheet').classList.toggle('short',!!o.short);$('sheet').classList.toggle('full',!!(o.full||o.tabs));$('sheet').classList.toggle('tb',!!o.tabs);$('sheet').classList.toggle('dense',!!o.full);$('sbody').classList.toggle('lk',!!o.lock&&guarded()&&!freed);find1=o.find||null;$('sfind').hidden=!find1;$('sfind').setAttribute('aria-pressed',ropen);$('sheet').hidden=$('shade').hidden=false;sheetTime();if(!o.keep){$('sbody').scrollTop=0;dirTo=null}dirMark();if(was===false)backlight();else if(was!==title)backlight(1);
   const c=$('sbody').querySelector('.chips [aria-pressed=true]'),p=c?.parentNode;if(c)p.scrollLeft+=c.getBoundingClientRect().left-p.getBoundingClientRect().left-(p.clientWidth-c.offsetWidth)/2} // 選んである班が、横に隠れないようにする
 /* 作業中の誤タッチ。車内の揺れで触れても変わらないように、「設定」と「車両」の＋－やスイッチに鍵をかける。止まっているアイドル中はかけない */
 let freed=false; // 「変更する」を押して、鍵をあけてあるか。画面を閉じると、また鍵がかかる
 const working=()=>!!shift&&!parked(),guarded=()=>set.lk&&working(),lockBar=()=>guarded()?`<div id="lkbar"><div><svg viewBox="0 0 24 24"><path d="M6 11h12v9H6z${freed?'M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2':'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'}"/></svg><span>${freed?'変更できます<small>閉じると鍵がかかります</small>':'鍵をかけています<small>触れても変わりません</small>'}</span><button data-a="unlk">${freed?'鍵をかける':'変更する'}</button></div></div>`:'';
+/* ---------- 押した時の動き ---------- */
+/* 黒い金属の物理ボタン（style.css で --key の付いたもの）は沈み、ガラスの中のタッチパネルのボタンは、押した所が光る。どれも見た目だけで、操作は待たせない。
+   指を当ててすぐ離しても分かるように、短くても SINK の間は沈めておく。iPhoneで「視差効果を減らす」を選んでいる人には、動きを付けず、色だけ変える */
+const SINK=110,calm=matchMedia('(prefers-reduced-motion:reduce)'),glow=document.body.appendChild(Object.assign(document.createElement('i'),{id:'glow'}));let pressed=null;
+function touchLight(b,x,y){ // 押したボタンと同じ形の光を、上に重ねる。液晶の外へははみ出さない
+  const r=b.getBoundingClientRect(),q=b.closest('#slcd')?.getBoundingClientRect(),l=Math.max(r.left,q?q.left:0),t=Math.max(r.top,q?q.top:0),w=Math.min(r.right,q?q.right:1e4)-l,h=Math.min(r.bottom,q?q.bottom:1e4)-t;if(w<=0||h<=0)return;
+  glow.style.cssText=`left:${l}px;top:${t}px;width:${w}px;height:${h}px;border-radius:${getComputedStyle(b).borderRadius};--x:${x-l}px;--y:${y-t}px;--w:${w}px`;glow.className='on';
+}
+/* 動く一覧の中では、なぞり始めただけで光らないように、LAG だけ待つ。その前に離したら、そこで光らせる。動いている一覧を止めるために触れたとき（brake）は、押したことにならないので光らせない */
+const LAG=70,inRoll=b=>{for(let e=b.parentElement;e&&e!==document.body;e=e.parentElement)if(e.scrollHeight>e.clientHeight+1&&/auto|scroll/.test(getComputedStyle(e).overflowY))return e;return null};
+function release(now){
+  const p=pressed;if(!p)return;pressed=null;if(p.key){setTimeout(()=>p.b.classList.remove('dn'),now?0:Math.max(0,SINK-performance.now()+p.t));return}
+  if(p.wait){clearTimeout(p.wait);if(now)return;p.t=performance.now();p.lit()}
+  if(now){glow.style.transition='opacity .07s';glow.className=''}else setTimeout(()=>{if(!pressed||pressed.key||pressed.wait)glow.className=''},Math.max(0,SINK-performance.now()+p.t));
+}
+addEventListener('pointerdown',e=>{
+  release(true);const b=e.button?null:e.target.closest?.('#smach .lcd,button,.btn,summary,[data-a]');if(!b||b.disabled)return;const key=!!getComputedStyle(b).getPropertyValue('--key').trim();pressed={b,key,t:performance.now()};
+  if(key){b.classList.add('dn');return}const p=pressed,L=inRoll(b),x=e.clientX,y=e.clientY;p.lit=()=>{p.wait=0;if(!(L===$('sbody')&&(brake||rubbed)))touchLight(b,x,y)};if(L)p.wait=setTimeout(p.lit,LAG);else p.lit();
+},true);
+addEventListener('pointerup',()=>release(),true);addEventListener('pointercancel',()=>release(true),true);addEventListener('blur',()=>release(true)); // 画面をなぞって動かし始めたときと、ほかのアプリへ移ったときは、すぐ戻す
+/* 液晶の点灯。開いた時は、暗い所から明かりが入って文字が出る。中の切り替えは、一瞬だけ暗くする。その間も押せる */
+function backlight(turn){if(calm.matches||!$('slit').animate)return;$('slit').animate(turn?[{opacity:.72},{opacity:0}]:[{opacity:1},{opacity:1,offset:.22},{opacity:.12,offset:.5},{opacity:.3,offset:.62},{opacity:0}],{duration:turn?130:270,easing:'ease-out'})}
+function lightUp(L){if(calm.matches)return;L.forEach((e,i)=>e.animate?.([{opacity:0},{opacity:0,offset:.2},{opacity:.9,offset:.5},{opacity:.65,offset:.64},{opacity:1}],{duration:280,delay:Math.min(i*22,120),fill:'backwards',easing:'ease-out'}))}
 function closeSheet(){freed=false;$('sheet').hidden=$('shade').hidden=true;openC=null;act=null;stale=dirty=true;job?.terminate();job=null} // 写真を読んでいる途中なら、やめる
 $('sfind').onclick=()=>{if(!find1)return;ropen=!ropen;rq='';find1()};$('sclose').onclick=$('shade').onclick=closeSheet;addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 let act=null;
@@ -1129,10 +1165,10 @@ function dirMark(){const B=$('dbar');if(!B)return;let n=dirTo;if(n==null){const 
 $('sbody').addEventListener('click',e=>{if(brake){brake=false;return}const b=e.target.closest('[data-a]');if(!b||!act)return;if(b.dataset.a==='unlk'){freed=!freed;menu(true);return}if(b.dataset.a==='jump'){dirTo=b.dataset.v;$('sbody').scrollBy({top:$('dir'+dirTo).getBoundingClientRect().top-$('dbar').getBoundingClientRect().bottom,behavior:'smooth'});dirMark();return}
   if($('sbody').classList.contains('lk')&&b.matches('.step button,.sw,.seg button,[data-lk]')){toast('鍵をかけています。変えるときは「変更する」を押してください');return}
   act(b.dataset.a,b.dataset.v,b,e)});
-$('tabs').onclick=e=>{const t=e.target.dataset.t;if(t){tab=t;menu()}};
+$('tabs').onclick=e=>{const t=e.target.closest('[data-t]')?.dataset.t;if(t){tab=t;menu()}};
 function menu(keep){
-  const T=[['task','タスク'],['course','コース'],['radio','無線'],['mach','車両'],['log','記録'],['set','設定']];
-  $('tabs').innerHTML=T.map(([k,n])=>`<button role="tab" data-t="${k}" aria-selected="${k===(tab==='redit'?'set':tab)}">${n}</button>`).join('');$('tabs').style.gridTemplateColumns=`repeat(${T.length},1fr)`;
+  const T=[['task','タスク','stask'],['course','コース','scourse'],['radio','無線','sradio'],['mach','車両'],['log','記録','slog'],['set','設定','smenu']]; // 絵は、はじめの画面のボタンと同じもの
+  $('tabs').innerHTML=T.map(([k,n,i])=>`<button role="tab" data-t="${k}" aria-selected="${k===(tab==='redit'?'set':tab)}">${i?$(i).querySelector('svg').outerHTML:'<svg viewBox="0 0 24 24"><path d="M4.6 15.4h11.8a2.8 2.8 0 0 1 0 5.6H4.6a2.8 2.8 0 0 1 0-5.6zM6 15.4V7.6h5.8l3.2 4.6v3.2M6 11.6h8.6M20.2 11.4c1.6 2.8 1.7 6.4.2 9.4"/></svg>'}<span>${n}</span></button>`).join('');
   ({task:taskTab,course:courseTab,radio:radioTab,mach:machTab,log:logTab,set:setTab,redit:radioEdit})[tab](keep); // redit:「設定」の中の、無線番号を直す画面
 }
 const go=t=>()=>{rq='';rg=0;rp=null;ropen=false;tab=t;openC=null;menu()};
@@ -1347,8 +1383,8 @@ function clockIn(s){ // 変えたら true
 function clockAll(p){ // 配車表を入れたとき。作業中のものと、その日に終えた、まだ印刷していない日報に入れる
   if(shift&&clockIn(shift))saveShift();const L=hist.filter(h=>!h.demo&&(h.man?h.day===p.day:planAt(h.start)===p)&&!Object.values(h.f?.per||{}).some(q=>q.out)).filter(clockIn);if(L.length){for(const h of L)if(h.man)manTime(h);hist.sort((a,b)=>b.start-a.start);saveKV('hist',hist)}
 }
-const planText=p=>{const r=mine(p);return p.me===-1?'自分の行はありません':offDay(r)?'休み':[p.v&&carNo(p.v),p.c?.length?p.c.map(kname).join('、'):placeName(r.t)].filter(Boolean).join('　')||'車両とコースの記入なし'};
-function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();dayHud();if(p)b.innerHTML=`<span>${planWhen(p)}${halfOf(mine(p))?`　${halfOf(mine(p))}`:''}</span><b>${esc(planText(p))}</b>`}
+const planText=p=>{const r=mine(p);return p.me===-1?'自分の行はありません':offDay(r)?'休み':[p.v&&carNo(p.v),p.c?.length?nipGroups(p.c).map(g=>g.n).join('、')||p.c.map(kname).join('、'):placeName(r.t)].filter(Boolean).join('　')||'車両とコースの記入なし'};
+function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();dayHud();if(p)b.innerHTML=`<span>${offDay(mine(p))?planWhen(p):planWhen(p).replace(/^今日/,'今日の担当')}${halfOf(mine(p))?`　${halfOf(mine(p))}`:''}</span><b>${esc(planText(p))}</b>`}
 function usePlan(p){ // 車両と担当コースを入れる。作業中は、担当コースだけ。返すのは、知らせる文章と取り消し
   const r=mine(p),K=(p.c||[]).filter(known),was={tasks,cp:JSON.stringify(cp),stat:shift&&JSON.stringify(shift.stat),list:[...fleet],home,cur:mach.id,blank:fleet.find(m=>!m.name)},t=Date.now(),said=[];p.used=t;savePlans();
   if(p.v&&!offDay(r)&&!shift){const n=carNo(p.v);let m=fleet.find(x=>x.name===n);if(!m&&was.blank)(m=was.blank).name=n;if(!m){const{ge,o1,o2,idle}=mach;m={...MACH,id:'v'+t,name:n,at:t,ge,o1,o2,idle,log:[]};fleet=[...fleet,m]}mach=m;said.push(n)}
@@ -1424,7 +1460,7 @@ function crewOf(p){ // 配車表の行の番号から、その人の無線番号
   }
   return M;
 }
-const crewRow=(r,i,tag,no)=>{const off=offDay(r),h=halfOf(r);return`<b${off?' class="off"':''}>${esc(off?'休み':r.v||'–')}</b><span>${esc(r.n)}${tag?'<em class="tag">自分</em>':''}<small>${[no&&`無線 ${esc(no)}`,h&&`<i>${h}</i>`,r.q?.length&&`<i class="lv2">${r.q.join('と')}を確かめる</i>`].filter(Boolean).join('　')}</small></span><strong>${WAIT.test(flat(r.t))?'':placeHtml(r.t)}</strong>`};
+const crewRow=(r,i,tag,no)=>{const off=offDay(r),h=halfOf(r);return`<b${off?' class="off"':''}>${esc(off?'休み':r.v||'–')}</b><span>${esc(r.n)}${tag?'<em class="tag">自分</em>':''}<small>${[no&&`無線 ${esc(no)}`,h&&`<i>${h}</i>`,r.q?.length&&`<i class="lv2">${r.q.join('と')}を確かめる</i>`].filter(Boolean).join('　')}</small></span><strong>${WAIT.test(flat(r.t))?'':placeHtml(r.t)||(off?'':noPlace(r))}</strong>`};
 function planSheet(p,keep){ // 確かめて、直して、入れる
   const r=mine(p),W=crewOf(p),fresh=!plans.some(q=>q.id===p.id),n=p.v?carNo(p.v):'',known=n&&fleet.some(m=>m.name===n),off=offDay(r),miss=r&&!off&&!p.c,odd=oddWords(p.rows.map(o=>o.t)),ask=odd.filter(([w])=>!own(set.say||{},w));
   sheet('配車表を確かめる',`<div class="mhead"><label>日付<input type="date" id="wday" value="${p.day}"></label><label>出勤<input type="time" id="wat" value="${p.at?p.at.padStart(5,'0'):''}"></label></div><p id="wnote">${off?'':fresh&&!p.at&&!p.hand?'<b class="lv2">出勤の時刻は、はっきり読めませんでした。</b>入れると、日報の出勤の時刻にもなります。':r&&p.at&&!inAt(p)?`${halfOf(r)}なので、出勤の時刻は日報に入れません。`:'出勤の時刻は、日報にも入ります。違うときは直してください。'}</p>${p.vague?'<p><b class="lv2">写真の日付がはっきり読めませんでした。日付を確かめてください。</b></p>':''}
@@ -1474,13 +1510,14 @@ const teamAt=g=>!g?9:/隊長/.test(g)?-1:/パトロール/.test(g)?2:/会社|社
 function radioPlan(){ // 無線表に車両と場所を出す配車表 p と、選べる表 L。作業中は、始動したときの表を使い、前の日に読んだ次の表を今日の配車と取り違えないようにする
   const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planAt(shift.start):nowPlan()||L[0]:null)};
 }
+const noPlace=o=>o.q?.includes('場所')?'<i class="nf">場所を確かめる</i>':o.v&&!o.t?'<i class="nf">場所の記入なし</i>':''; // 車両があるのに、場所が空か、はっきり読めなかった人
 const planChips=({L,p})=>L.length>1?`<div class="chips">${L.map(q=>`<button data-a="plan" data-v="${q.id}" aria-pressed="${q===p}">${planWhen(q)}</button>`).join('')}</div>`:'';
 const byTeam=(a,b)=>teamAt(a)-teamAt(b)||a.localeCompare(b,'ja',{numeric:true}),teams=()=>[...new Set(radio.map(r=>r.g||''))].sort(byTeam);
 const RK=['雪上車','パトロール','会社（社員）'],catOf=g=>({2:1,3:2})[teamAt(g)]||0; // 無線表の3つの区分。パトロールと会社のほかは、班の名前が何でも、班の登録がなくても、雪上車に出す
 function radioRows(edit){ // 1人を1行に並べる。探しているときは、3つの区分をまとめて探す
   const{p}=radioPlan(),W=new Map(p?[...crewOf(p)].map(([i,r])=>[r,p.rows[i]]):[]),no=s=>norm(s).replace(/の/g,'ノ'),q=ropen?no(rq).trim():'';
   const L=radio.map((r,i)=>({...r,i,o:W.get(r)})).filter(r=>q?no([r.no,r.name,r.g,r.memo,...carsOf(r).map(m=>m.name),...(r.o?offDay(r.o)?['休み',r.o.t]:[carNo(r.o.v),r.o.t,placeName(r.o.t),halfOf(r.o),...(wordCourses(r.o.t)||[])]:[])].join(' ')).includes(q):catOf(r.g||'')===rg).sort((a,b)=>norm(a.no).localeCompare(norm(b.no),'ja',{numeric:true}));
-  const sub=r=>[r.memo,!r.o&&carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'),job=o=>{const h=halfOf(o),p=[placeHtml(o.t),h&&`<i>${h}</i>`].filter(Boolean).join(' ');return offDay(o)?'<i>休み</i>':(o.v||o.t?`<i>${o.v?esc(carNo(o.v)):'–'}</i>`:h?'':'<i>記入なし</i>')+(p?`<span class="pl">${p}</span>`:'')},row=r=>`<b>${esc(r.no)}</b><span>${esc(r.name)}${sub(r)?`<small>${esc(sub(r))}</small>`:''}</span>${r.o?`<em>${job(r.o)}</em>`:''}`; // 配車表にいる人は、その日の車両と場所を並べる
+  const sub=r=>[r.memo,!r.o&&carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'),job=o=>{const h=halfOf(o),p=[placeHtml(o.t),h&&`<i>${h}</i>`].filter(Boolean).join(' ');return offDay(o)?'<i>休み</i>':(o.v||o.t?`<i>${o.v?esc(carNo(o.v)):'–'}</i>`:h?'':'<i class="nf">記入なし</i>')+(p?`<span class="pl">${p}</span>`:'')+noPlace(o)},row=r=>`<b>${esc(r.no)}</b><span>${esc(r.name)}${sub(r)?`<small>${esc(sub(r))}</small>`:''}</span>${r.o?`<em>${job(r.o)}</em>`:''}`; // 配車表にいる人は、その日の車両と場所を並べる
   const S=teams().map(g=>[g,L.filter(r=>(r.g||'')===g)]).filter(e=>e[1].length);
   return S.map(([g,R])=>`<section>${S.length>1||!q&&!rg?`<h3>${esc(g||'班の登録なし')}<small>${R.some(r=>r.o)?`${dayName(p)}の配車`:`${R.length}件`}</small></h3>`:''}<ul>${R.map(r=>edit?`<li><button class="row rad" data-a="edit" data-v="${r.i}">${row(r)}</button></li>`:`<li class="row rad">${row(r)}</li>`).join('')}</ul></section>`).join('')||`<p>${q?`「${esc(rq)}」は見つかりません。`:`${RK[rg]}の番号は、まだ登録されていません。`}</p>`;
 }

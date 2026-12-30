@@ -6,7 +6,7 @@
 <meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、手書きの配車表の写真から車両と担当コースを入れる読み取り、無線番号の一覧、圧雪範囲と夏道の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。SnowSatの公式画面を開くボタンがある（ログインは開いた先で本人が行う）。本人がSnowSatから保存したCSVを端末の中だけで読み、コースごとの積雪と前回との差を一覧と地図で見られる。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#0d151e">
+<meta name="theme-color" content="#1d1f22">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,6 +18,7 @@
 </head>
 <body>
 <canvas id="map" aria-label="ゲレンデの地図"></canvas>
+<div id="mapf" aria-hidden="true" hidden></div>
 
 <section id="ar" aria-label="カメラ画面" hidden>
   <video id="arv" playsinline muted hidden></video><canvas id="arc"></canvas>
@@ -81,8 +82,10 @@
     <button id="slog"><svg viewBox="0 0 24 24"><path d="M12 7v5l3.5 2M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4"/></svg>記録</button>
     <button id="smenu"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>設定</button>
   </div>
-  <div id="srow" class="srow"><button id="sman"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9.5 12.5h6M9.5 16.5h6"/></svg>日報を<br>手入力</button><button id="sread"><svg viewBox="0 0 24 24"><path d="M4 8h3.2l1.6-2.6h6.4L16.8 8H20v11.5H4z"/><circle cx="12" cy="13.3" r="3.6"/></svg>配車表を<br>読む</button><a id="ssnow" class="btn out" href="https://suite.snowsat.com/" target="_blank" rel="noopener noreferrer" draggable="false"><svg viewBox="0 0 24 24"><path d="M12 2.4v19.2M20.3 7.2L3.7 16.8M20.3 16.8L3.7 7.2M9.4 3.6L12 6.1l2.6-2.5M18 5.5L17.1 9l3.5 1.1M20.6 13.9l-3.5 1 .9 3.6M14.6 20.4L12 17.9l-2.6 2.5M6 18.5l.9-3.5-3.5-1.1M3.4 10.1l3.5-1L6 5.5"/></svg>SnowSat<br>を開く</a></div>
+  <div id="sbay">
+  <div id="srow" class="srow"><button id="sman"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9.5 12.5h6M9.5 16.5h6"/></svg><span>日報を<br>手入力</span></button><button id="sread"><svg viewBox="0 0 24 24"><path d="M4 8h3.2l1.6-2.6h6.4L16.8 8H20v11.5H4z"/><circle cx="12" cy="13.3" r="3.6"/></svg><span>配車表を<br>読む</span></button><a id="ssnow" class="btn out" href="https://suite.snowsat.com/" target="_blank" rel="noopener noreferrer" draggable="false"><svg viewBox="0 0 24 24"><path d="M12 2.4v19.2M20.3 7.2L3.7 16.8M20.3 16.8L3.7 7.2M9.4 3.6L12 6.1l2.6-2.5M18 5.5L17.1 9l3.5 1.1M20.6 13.9l-3.5 1 .9 3.6M14.6 20.4L12 17.9l-2.6 2.5M6 18.5l.9-3.5-3.5-1.1M3.4 10.1l3.5-1L6 5.5"/></svg><span>SnowSat<br>を開く</span></a></div>
   <div id="srow2" class="srow"><button id="swx"><i id="wpic"></i><svg viewBox="0 0 24 24"><path d="M7.2 15.5a4 4 0 0 1 .2-8A5.5 5.5 0 0 1 18 8.7a3.45 3.45 0 0 1-.6 6.8zM8.4 18.6v.01M12 18.6v.01M15.6 18.6v.01M10.2 21.2v.01M13.8 21.2v.01"/></svg><span>天気<small id="vwx"></small></span></button><button id="sdata"><svg viewBox="0 0 24 24"><path d="M12 3.5v10.5M7.8 10l4.2 4.2L16.2 10M4 15v5h16v-5"/></svg><span>追加<br>データ</span></button><button id="sdoc"><svg viewBox="0 0 24 24"><path d="M12 6.3C9.8 4.9 7 4.4 3.5 4.6V18c3.5-.2 6.3.3 8.5 1.7 2.2-1.4 5-1.9 8.5-1.7V4.6C17 4.4 14.2 4.9 12 6.3zM12 6.3v13.4"/></svg><span>マニュアル</span></button></div>
+  </div>
 </section>
 
 <section id="ibar" aria-label="エンジン" hidden>
@@ -145,8 +148,8 @@
 <div id="shade" hidden></div>
 <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="shead" hidden>
   <div id="shtop"><h2 id="shead"></h2><span id="stime" hidden></span><button id="sfind" hidden><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>探す</span></button><button id="sclose" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="slcd"><div id="sbody"></div><i id="slit"></i></div>
   <div id="tabs" role="tablist" hidden></div>
-  <div id="sbody"></div>
 </section>
 <div id="toast" role="status" hidden><span id="ttext"></span><button id="tundo">取り消す</button></div>
 
