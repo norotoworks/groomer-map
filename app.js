@@ -2282,8 +2282,9 @@ function dataSheet(keep){ // 隊でもらうファイルと、SnowSatのCSVを�
 $('sdata').onclick=()=>dataSheet();$('sdoc').onclick=()=>docsSheet();$('swx').onclick=()=>wxSheet();
 
 /* ---------- この後の天気 ---------- */
-// 予報は Open-Meteo（CC BY 4.0）から取る。送るのは、下の決まった2か所の位置だけで、この端末の位置や記録は送らない
-const WXP=[{n:'山頂',y:36.898,x:138.486,h:1640},{n:'ふもと',y:36.92,x:138.452,h:620}],WXH=36e5,
+// 予報は Open-Meteo（CC BY 4.0）から取る。送るのは、下の決まった3か所の位置だけで、この端末の位置や記録は送らない
+const WXP=[{n:'山頂',y:36.898,x:138.486,h:1640},{n:'上ノ平',y:36.921,x:138.477,h:1230},{n:'ふもと',y:36.92,x:138.452,h:620}], // 上ノ平は、日影ゴンドラの山頂駅
+  WXH=36e5,
   WXU=`https://api.open-meteo.com/v1/forecast?latitude=${WXP.map(p=>p.y)}&longitude=${WXP.map(p=>p.x)}&elevation=${WXP.map(p=>p.h)}&hourly=temperature_2m,snowfall,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&wind_speed_unit=ms&timeformat=unixtime&timezone=Asia%2FTokyo&forecast_hours=37`;
 let wx=null,wxi=0,wxb=null; // wx:取ってある予報 {t:取った時刻,p:[場所ごとに [{t,k:天気,s:雪 cm,r:雨や雪 mm,c:気温,w:風,g:突風,d:風向}]]}　wxi:見ている場所　wxb:取りに行っているところ
 const WXC=k=>k==null?'–':k<2?'晴れ':k<3?'薄曇り':k<4?'くもり':k<50?'霧':k<60?'霧雨':k===66||k===67?'凍る雨':k<70?'雨':k===75?'強い雪':k<80?'雪':k<83?'にわか雨':k<90?'にわか雪':'雷',WXD=d=>d==null?'':['北','北東','東','南東','南','南西','西','北西'][Math.round(d/45)%8],deg=v=>`${Math.round(v)<0?'−':''}${Math.abs(Math.round(v))}`;
@@ -2291,22 +2292,22 @@ function wxRead(j){ // 数字だけを受け取る。降った量と天気は、
   const P=(Array.isArray(j)?j:[j]).map(o=>{const h=o?.hourly||{},v=(k,i)=>{const x=h[k]?.[i];return typeof x==='number'&&isFinite(x)?x:null};return(Array.isArray(h.time)?h.time:[]).slice(0,-1).map((t,i)=>({t:t*1e3,k:v('weather_code',i+1),s:v('snowfall',i+1),r:v('precipitation',i+1),c:v('temperature_2m',i),w:v('wind_speed_10m',i),g:v('wind_gusts_10m',i),d:v('wind_direction_10m',i)})).filter(e=>e.t>0&&e.c!=null)});
   return P.length===WXP.length&&P.every(L=>L.length)?P:null;
 }
-const wxSample=()=>{const t=Math.floor(Date.now()/WXH)*WXH;return{t:Date.now(),demo:1,p:WXP.map((_,q)=>[...Array(36)].map((_,i)=>{const s=Math.round(Math.max(0,Math.sin((i-1)/5))*(q?9:17))/10;return{t:t+i*WXH,k:s>.3?73:s?71:3,s,r:s,c:(q?-2:-8)-2*Math.sin(i/7),w:(q?2:5)+4*Math.max(0,Math.sin(i/6)),g:null,d:315}}))}},wxNow=()=>framed||shift?.demo?wxSample():wx,wxRows=(W,i)=>W.p[i].filter(e=>e.t+WXH>Date.now());
+const wxSample=()=>{const t=Math.floor(Date.now()/WXH)*WXH;return{t:Date.now(),demo:1,p:WXP.map((_,q)=>[...Array(36)].map((_,i)=>{const s=Math.round(Math.max(0,Math.sin((i-1)/5))*[17,13,9][q])/10;return{t:t+i*WXH,k:s>.3?73:s?71:3,s,r:s,c:[-8,-5,-2][q]-2*Math.sin(i/7),w:[5,3,2][q]+4*Math.max(0,Math.sin(i/6)),g:null,d:315}}))}},wxNow=()=>framed||shift?.demo?wxSample():wx,wxRows=(W,i)=>W.p[i].filter(e=>e.t+WXH>Date.now());
 function wxGet(){ // 取れたら true
   return wxb||=(async()=>{await null;const c=new AbortController(),k=setTimeout(()=>c.abort(),15e3);try{const r=await fetch(WXU,{signal:c.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}),p=r.ok?wxRead(await r.json()):null;if(!p)return false;wx={t:Date.now(),p};db.set('wx',wx);return true}catch(e){return false}finally{clearTimeout(k);wxb=null;wxBtn()}})();
 }
 function wxBtn(){const W=wxNow(),e=W&&Date.now()-W.t<6*WXH&&wxRows(W,0)[0];$('vwx').textContent=e?`${WXC(e.k)} ${deg(e.c)}℃`:''} // はじめの画面のボタンに、山頂の今を出す
 const wxAuto=()=>{if(wx&&!framed&&!shift?.demo&&document.visibilityState==='visible'&&Date.now()-wx.t>WXH)wxGet();else wxBtn()}; // 一度でも天気を開いた人だけ、1時間ごとに取り直す
-db.get('wx').then(v=>{if(v?.p)wx=v;wxAuto()}).catch(()=>{});setInterval(wxAuto,6e5);document.addEventListener('visibilitychange',wxAuto);
+db.get('wx').then(v=>{if(v?.p){const old=v.p.length===2;wx=old?{...v,p:[v.p[0],[],v.p[1]]}:v;if(old&&!framed)wxGet()}wxAuto()}).catch(()=>{});setInterval(wxAuto,6e5);document.addEventListener('visibilitychange',wxAuto);
 function wxSheet(keep){
   const W=wxNow(),live=()=>!$('sheet').hidden&&$('shead').textContent==='この後の天気',R=W?wxRows(W,wxi).slice(0,24):[],T=R.slice(0,12),s1=v=>v.toFixed(1),sum=k=>T.reduce((s,e)=>s+(e[k]||0),0),top=T.reduce((a,e)=>(e.w??-1)>(a?.w??-1)?e:a,null),lo=Math.min(...T.map(e=>e.c)),hi=Math.max(...T.map(e=>e.c)),snowy=sum('s')>=.05||sum('r')<.1,D=uniq(R.map(e=>md(e.t))),gust=R.some(e=>e.g!=null),wait=!!wxb,ask=(re)=>{if(framed||shift?.demo){toast('見本の数字です。本物の予報は、アプリで見られます');return}const p=wxGet();wxSheet(true);p.then(ok=>{if(!live())return;wxSheet(true);if(!ok)toast(re||!wx?'予報を取れませんでした。電波のある所で、もう一度押してください':'新しい予報を取れなかったので、前に取ったものを出しています')})};
-  sheet('この後の天気',`<div class="seg">${WXP.map((p,i)=>`<button data-a="p" data-v="${i}" aria-pressed="${i===wxi}">${p.n}（約${p.h.toLocaleString()} m）</button>`).join('')}</div>
+  sheet('この後の天気',`<div class="seg wxs">${WXP.map((p,i)=>`<button data-a="p" data-v="${i}" aria-pressed="${i===wxi}">${p.n}<small>約${p.h.toLocaleString()} m</small></button>`).join('')}</div>
   ${T.length?`<h3>これから${T.length}時間</h3><dl class="sum wx"><div><dt>${snowy?'雪':'雨'}</dt><dd>${snowy?Math.round(sum('s')*(sum('s')<3?10:1))/(sum('s')<3?10:1):s1(sum('r'))}<small>${snowy?'cm':'mm'}</small></dd></div><div><dt>気温</dt><dd>${deg(lo)}${deg(lo)===deg(hi)?'':`〜${deg(hi)}`}<small>℃</small></dd></div><div><dt>風（最大）</dt><dd>${top?.w==null?'–':Math.round(top.w)}<small>m/s ${WXD(top?.d)}</small></dd></div></dl>
   <table class="wxt"><thead><tr><th>時刻</th><th>天気</th><th>雪 cm</th><th>気温 ℃</th><th>風 m/s</th></tr></thead>${D.map(d=>`<tbody><tr class="d"><th colspan="5">${d}</th></tr>${R.filter(e=>md(e.t)===d).map(e=>`<tr><th>${new Date(e.t).getHours()}時</th><td>${WXC(e.k)}</td><td class="sn"><i style="width:${Math.min(100,(e.s||0)*25)}%"></i><b>${e.s>=.05?s1(e.s):e.r>=.1?`<small>雨 ${s1(e.r)} mm</small>`:'<small>–</small>'}</b></td><td>${deg(e.c)}</td><td><small>${WXD(e.d)}</small> ${e.w==null?'–':Math.round(e.w)}${e.g!=null?`<small>（${Math.round(e.g)}）</small>`:''}</td></tr>`).join('')}</tbody>`).join('')}</table><p>雪は、その時刻からの1時間に積もる深さです。${gust?'風の（　）は、瞬間の強さです。':''}</p>`:`<p>${wait?'予報を取っています。':'まだ予報がありません。電波のある所で「予報を取る」を押してください。'}</p>`}
   <button class="wide${T.length?'':' pri'}" data-a="re"${wait?' disabled':''}>${wait?'取っています':T.length?'予報を取り直す':'予報を取る'}</button>
   <p>${W?.demo?'見本の数字です。':wx?`${sd(wx.t)} ${hm(wx.t)}に取った予報です。`:''}数字は計算で出した予報で、実際とは違うことがあります。</p>
   <a class="btn wide out" href="https://tenki.jp/leisure/3/23/150/90713/1hour.html" target="_blank" rel="noopener noreferrer">ほかの予報を見る（tenki.jp）</a>
-  <p class="src">天気のデータは <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a>（CC BY 4.0）。取るときに送るのは、スキー場の決まった2か所の位置だけです。今いる場所や記録は送りません。</p>`,{keep});
+  <p class="src">天気のデータは <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a>（CC BY 4.0）。取るときに送るのは、スキー場の決まった3か所の位置だけです。今いる場所や記録は送りません。</p>`,{keep});
   act=(a,v)=>{if(a==='p'){wxi=+v;wxSheet(true)}if(a==='re')ask(true)};
   if(!keep&&!wxb&&!framed&&!shift?.demo&&(!wx||Date.now()-wx.t>WXH))ask();
 }
