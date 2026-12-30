@@ -2344,11 +2344,11 @@ const redraw=()=>{if($('sheet').hidden)return;const t=$('shead').textContent;if(
 const LNHOW=`<details class="more"><summary>走った線を渡す・もらう</summary><ol class="how"><li>渡す人は「記録」で日を選び、渡したいコースを押して「ファイルで渡す」を押します。</li><li>LINEなどで送るか、「“ファイル”に保存」を選びます。</li><li>もらった人は、届いたファイルを「“ファイル”に保存」してから、上のボタンで選びます。</li></ol></details>`;
 function dataSheet(keep){ // 隊でもらうファイルと、SnowSatのCSVを、まとめて入れる所
   const fld=(n,t,b)=>`<div class="fld"><span>${n}<small>${t}</small></span>${b}</div>`;
-  sheet('追加データ',`<button class="pri wide" data-a="px">ファイルを選んで入れる</button><p>隊でもらう「雪上車の追加データ」と、SnowSatから保存した積雪（CSV）を入れられます。先輩が走った線のファイルも、ここから入れます。種類は、ひとりでに見分けます。いくつか一緒に選べます。</p>${SNHOW}${LNHOW}<h3>入っているもの</h3>
+  sheet('追加データ',`<button class="pri wide" data-a="px">ファイルを選んで入れる</button><p>隊でもらう「雪上車の追加データ」と、SnowSatから保存した積雪（CSV）を入れられます。他の人が走った線のファイルも、ここから入れます。種類は、ひとりでに見分けます。いくつか一緒に選べます。</p>${SNHOW}${LNHOW}<h3>入っているもの</h3>
   ${fld('雪上車の追加データ',plus?`${md(plus.t)}に読み込みました。${[placed(plus),notes.length&&`講習会の注意 ${notes.length}件`,days.length&&`予定 ${days.length}日`,docs.length&&`マニュアル ${docs.length}つ`].filter(Boolean).join('、')}が入っています。`:'まだ入っていません。踏む範囲、崖、注意、予定、マニュアル、車両、無線番号などが、1つのファイルで入ります。',plus&&!guarded()?'<button class="danger" data-a="pdel">消す</button>':'')}
   ${fld('SnowSatの積雪',snow.L.length?`${snow.L.slice(0,3).map(when1).join('、')}${snow.L.length>3?` ほか${snow.L.length-3}回分`:''}`:'まだ入っていません',snow.L.length?'<button data-a="snow">見る</button>':'')}
   ${fld('大会・練習の予定',days.length?`${soon().length}件`:'手で入れることもできます',`<button data-a="pday">${days.length?'見る・足す':'入れる'}</button>`)}
-  <div class="fld"><span>先輩などが走った線<small>${lines.length?'名前を押すと、雪上車の動きを見たり、地図に重ねたりできます':'まだ入っていません'}</small></span></div>${lines.length?lineRows():''}
+  <div class="fld"><span>他の人が走った線<small>${lines.length?'名前を押すと、雪上車の動きを見たり、地図に重ねたりできます':'まだ入っていません'}</small></span></div>${lines.length?lineRows():''}
   <p>入れたものは、このiPhoneの中だけに残り、公開されません。隊の外の人には、ファイルを渡さないでください。</p>`,{keep});
   act=(a,v)=>{
     if(a==='px'){if(framed||shift?.demo){toast('見本では読み込めません');return}$('xfile').value='';$('xfile').click()}
@@ -2926,7 +2926,7 @@ function startDemo(){ // 最初はエンジンスタートとアイドルから
   set={...set,me:'',ov:null,stands:[['第1車庫','見本の場所A',1],['第2車庫','見本の場所B'],['中腹','見本の場所C',1],['山頂','見本の場所D']].map(([n,p,ad])=>({n,p,ad:!!ad}))};
   shift={id:'demo',start:t,stat:{},memo:'上部は新雪15cm、下部は締まっている。',demo:true,eng:[{on:t,v:'v1'}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf('v1');
   chunks=[];cur=null;seq=0;pins=[];hist=[];tasks=[];areas={};cp=structuredClone(cp);gps=veh=lastPt=tail=gapQ=null;
-  demoHist();demoLists(t);demoSnow();buildC();{const c=find('長坂ゲレンデ');lines=[{id:'l0',...LINES.parse(LINES.pack(only(hist[1]._c,c),'長坂　先輩の走り方（見本）'))}]}groom=false;layout();whole();
+  demoHist();demoLists(t);demoSnow();buildC();{const c=find('長坂ゲレンデ');lines=[{id:'l0',...LINES.parse(LINES.pack(only(hist[1]._c,c),'長坂　他の人の線（見本）'))}]}groom=false;layout();whole();
 }
 function demoRun(){ // 圧雪を2時間ほど進めた状態を作る
   const t=Date.now(),t0=t-138*6e4;
