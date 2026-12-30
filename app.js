@@ -243,6 +243,21 @@ function bridge(a,b){ // 圧雪中に測位が途切れて、また取れたと�
   else if(T>12)toast(`${when} は記録できませんでした`);
 }
 function overHud(){const q=!!shift&&!still()&&!ar&&!parked()&&!!ghost;$('over').hidden=!q;if(q)$('otext').textContent=ghost.n}
+/* 作業中の地図に敷く、SnowSatの積雪の色。いちばん新しい日の平均を、色だけで薄く出す。はじめから出し、左上の札で消したり出したりする（set.sn が 0 なら消している）。細かい数字は、一覧とSnowSatの画面で見る */
+let TN=null,tn0=''; // TN:計算したもの {k:もとにしたもの,Z,T,hid}　tn0:札に出しているもの
+const canTint=()=>!!shift&&!still()&&!ar&&!parked()&&snow.L.length>0;
+function tintOf(){if(!canTint()||set.sn===0)return null;const k=[snow.L[0],zone,snow.th,C.length];if(!TN||k.some((v,i)=>v!==TN.k[i]))TN={k,...snowMap(0)};return TN}
+function tintHud(){
+  const q=canTint(),on=q&&set.sn!==0,d=q?shift.demo?'見本':sd(snow.L[0].t):'',h=q?`${on}${night}${d}`:'';if(h===tn0)return;tn0=h;stale=dirty=true;const b=$('tint');b.hidden=!q;if(!q)return;
+  b.setAttribute('aria-pressed',on);$('tday').innerHTML=on?`積雪　${d}<small>平均 cm</small>`:'積雪の色を出す';$('tkey').hidden=!on;
+  if(on)$('tkey').innerHTML=`<span>${K.n.map(c=>`<b style="background:${blend(c,K===PAL.day?'#1d2f41':'#120d08',K.ta[0])}"></b>`).join('')}</span><span>${NB.map(v=>`<em>${v}</em>`).join('')}</span>`;
+}
+const blend=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*t+parseInt(b.slice(i,i+2),16)*(1-t)).toString(16).padStart(2,'0')).join(''); // 地図に重ねたときの見え方に、札の色をそろえる
+$('tint').onclick=()=>{set.sn=set.sn===0?1:0;saveKV('set',set);tintHud()};
+function drawTint(c,u,t,X){ // 色が濁らないように、暗い面を1枚敷いてから塗る。目安の所は薄くして、斜線を入れる
+  const L=[...t.Z.map(e=>({q:e.q,P:zpath(e.z),r:'evenodd',g:Math.max(0,5-e.z.w*cam.s)})),...C.filter(k=>t.T.has(k.key)).map(k=>({q:t.T.get(k.key),P:k.path,r:k.P?rule(k):'',g:k.P?0:Math.max(cwid(k)*cam.s,5)}))].filter(o=>o.q.d!==null).sort((a,b)=>a.q.ok-b.q.ok);
+  for(const{q,P,r,g}of L){const f=(col,a)=>{c.globalAlpha=a;c.fillStyle=c.strokeStyle=col;if(r)c.fill(P,r);if(g){c.lineWidth=g*u;c.stroke(P)}c.globalAlpha=1};f(X.under,1);f(K.n[nstep(q.d)],X.ta[q.ok?0:1]);if(!q.ok)f(hatch(u*2.2),.36)}
+}
 function gapHud(){const q=!!shift&&!still()&&!ar&&!parked()&&gapQ;$('gap').hidden=!q;if(q){$('gname').textContent=q.when;$('glen').textContent=`途切れ ${near1(q.L)}`}}
 $('gyes').onclick=()=>{const q=gapQ;gapQ=null;const u=tie(q.a,q.b,q.p);hud();toast('推定の線でつなぎました',u)};
 $('gno').onclick=()=>{gapQ=null;dirty=true;hud()};
@@ -337,10 +352,10 @@ function checkPins(){
 }
 
 /* ---------- 昼と夜の表示 ---------- */
-const PAL={ // z:雪面が下がった所から上がった所まで7段階　n:積雪の少ない所から多い所まで5段階　nq:目安の所の斜線
-  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'#5fe3a1',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#ffdc52',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],n:['#6b2323','#b52b2b','#ff3d33','#2fdc3c','#3d57ff','#ffd223','#aa7f2a'],nq:'rgba(196,210,224,.62)',photo:{mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
+const PAL={ // z:雪面が下がった所から上がった所まで7段階　n:積雪の少ない所から多い所まで5段階　nq:目安の所の斜線　none,under,ta:作業中の地図に積雪の色を敷くときの、値のない所の色、下に敷く暗い面、色の濃さ（確かな所、目安の所）
+  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'#5fe3a1',lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#ffdc52',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],n:['#6b2323','#b52b2b','#ff3d33','#2fdc3c','#3d57ff','#ffd223','#aa7f2a'],nq:'rgba(196,210,224,.62)',none:'rgba(158,172,186,.2)',under:'rgba(12,18,27,.56)',ta:[.6,.38],photo:{under:'rgba(12,18,27,.42)',ta:[.52,.36],mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
   // 夜は青い光を使わず、面を暗くする。索道の線と支柱は、暗い地図でも見えるように明るい線で描く
-  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'#a3b04a',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#f0b464',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],n:['#421613','#73211b','#b03a2c','#3f8a38','#3f4c9e','#b8922e','#6f5322'],nq:'rgba(184,144,106,.62)',photo:{tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
+  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'#a3b04a',lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#f0b464',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],n:['#421613','#73211b','#b03a2c','#3f8a38','#3f4c9e','#b8922e','#6f5322'],nq:'rgba(184,144,106,.62)',none:'rgba(168,138,108,.13)',under:'rgba(9,7,4,.56)',ta:[.68,.42],photo:{under:'rgba(9,7,4,.44)',ta:[.62,.4],tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
 let K=PAL.day,night=false;
 const LAT=36.9235*Math.PI/180,LON=138.4466; // 野沢温泉。日の出と日の入りの計算に使う
 function sunAlt(t){ // 太陽の高さ（度）
@@ -353,7 +368,7 @@ const DIM=[0,.18,.34,.5,.64]; // 夜の明るさ 5 段階。黒い幕を重ね�
 function applyMode(){
   const n=set.mode==='night'||(set.mode!=='day'&&sunAlt(Date.now())<-3);
   document.documentElement.style.setProperty('--dim',n?DIM[5-set.lum]:0);if(n===night&&document.documentElement.dataset.m)return;
-  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();if(deep)snowHud();
+  night=n;K=n?PAL.night:PAL.day;document.documentElement.dataset.m=n?'night':'day';document.querySelector('meta[name=theme-color]').content=n?'#0a0705':'#0d151e';stale=dirty=true;if(past?.z)zHud();if(deep)snowHud();if(shift)tintHud();
 }
 const lightFields=()=>{const[u,d]=sunTimes();return`<div class="seg">${[['auto','自動'],['day','標準'],['night','夜']].map(([k,n])=>`<button data-a="mode" data-v="${k}" aria-pressed="${set.mode===k}">${n}</button>`).join('')}</div><p>${set.mode==='auto'?`日の入りのあと暗くなると「夜」に、朝明るくなると「標準」に変わります。今日の日の出は ${hm(u)}、日の入りは ${hm(d)} です。`:set.mode==='night'?'いつも夜の表示にします。':'いつも標準の表示にします。'}</p>
   <div class="fld"><span>夜の明るさ<small>${night?'いちばん暗いのは 1 です':'夜の表示のときに効きます'}</small></span>${stepper('lum',set.lum,'')}</div>
@@ -446,14 +461,19 @@ function render(){
   c.strokeStyle=K.link;c.lineWidth=Math.max(10,3*u);c.stroke(linkP);
   if(cam.s>=.3&&!pick?.map){c.strokeStyle=K.road0;c.lineWidth=1.3*u;c.stroke(roadP)} // 夏の地図にある道は、寄ったときだけ細く出す
   const mine=new Set(tasks.filter(t=>!t.done&&mineT(t)).map(t=>t.c));
-  if(deep)drawDeep(c,u);else for(const k of C){const st=cstat(k),w=Math.max(cwid(k),4*u);if(k.low&&!k.poly){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.low);c.setLineDash([])}c.lineWidth=w;const duty=mine.has(k.key)&&!past;
-    if(k.road||loose(k)&&st===3&&!k.P){c.lineWidth=w+2.4*u;c.strokeStyle=K.halo;c.stroke(k.path);c.lineWidth=w;c.strokeStyle=st===2?X.done:st===1?X.doing:K.road;c.stroke(k.path)}
-    else if(k.P){const px=k.z?k.wide*cam.s:99;c.fillStyle=st===3?K.skipF:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path,rule(k)); // px:区切りの線の形の、画面での幅。縮めた地図で細くなる所は、同じ色で太らせ、縁取りは寄るにつれて出す
+  const sn=tintOf(),lane=k=>k.road||loose(k)&&cstat(k)===3&&!k.P; // sn:積雪の色を敷くとき、その中身　lane:道として描くコース
+  const rim=(k,st,px)=>{const duty=mine.has(k.key)&&!past;c.globalAlpha=duty||st===3?1:clamp((px-4.5)/8,0,1);if(sn&&duty){c.lineWidth=5.6*u;c.strokeStyle=K.halo;c.stroke(k.path)}c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:st===3&&k.z?K.skip:K.poly;c.stroke(k.path);c.globalAlpha=1};
+  const one=k=>{const st=cstat(k),w=Math.max(cwid(k),4*u);if(k.low&&!k.poly){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.low);c.setLineDash([])}c.lineWidth=w;const duty=mine.has(k.key)&&!past;
+    if(lane(k)){c.lineWidth=w+2.4*u;c.strokeStyle=K.halo;c.stroke(k.path);c.lineWidth=w;c.strokeStyle=st===2?X.done:st===1?X.doing:K.road;c.stroke(k.path)}
+    else if(k.P){const px=k.z?k.wide*cam.s:99;c.fillStyle=st===3?K.skipF:sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path,rule(k)); // px:区切りの線の形の、画面での幅。縮めた地図で細くなる所は、同じ色で太らせ、縁取りは寄るにつれて出す
       if(px<4.5&&!duty&&st!==3){c.lineWidth=(4.5-px)*u;c.strokeStyle=c.fillStyle;c.stroke(k.path)}
-      c.globalAlpha=duty||st===3?1:clamp((px-4.5)/8,0,1);c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:st===3&&k.z?K.skip:K.poly;c.stroke(k.path);c.globalAlpha=1;continue}
-    else if(st===3){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.path);c.setLineDash([]);continue}
-    else{c.strokeStyle=st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path)}
-    if(duty){c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])}}
+      if(!sn)rim(k,st,px);return}
+    else if(st===3){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.path);c.setLineDash([]);return}
+    else{c.strokeStyle=sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path)}
+    if(duty&&!sn)mid(k)},mid=k=>{c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])};
+  if(deep)drawDeep(c,u);else if(!sn)C.forEach(one);else{ // コース、積雪の色、道、縁取りの順に重ねる
+    for(const k of C)if(!lane(k))one(k);drawTint(c,u,sn,X);for(const k of C)if(lane(k)&&!sn.T.has(k.key))one(k);
+    for(const k of C)if(k.P&&!lane(k))rim(k,cstat(k),k.z?k.wide*cam.s:99);else if(mine.has(k.key)&&!k.P&&!k.road)mid(k)}
   const hit=k=>k.bb[0]<V[2]&&k.bb[2]>V[0]&&k.bb[1]<V[3]&&k.bb[3]>V[1];
   if(ghost&&!past&&!pick&&!deep)guide(c,ghost.ch.filter(hit),V);
   if(past?.z?.R)drawZ(c);else if(past){const L=past.ch.filter(k=>{k.n=upTo(k,past.T);return hit(k)});guide(c,L.filter(k=>k.g!==0&&k.n*2<k.p.length).map(k=>k.n>1?{g:1,w:k.w,p:k.p.slice(k.n*2-2)}:k),V); // これから走る所は、細い線で先に見せる
@@ -620,7 +640,7 @@ function nameHud(c,q){ // コースの名前。呼び名のある道では、呼
 }
 function hereHud(){const r=$('rhere');if(!r)return;const t=!veh||!shift.demo&&(!gps||Date.now()-gps.t>10000)?'':nowAt?nowAt.t:here>=0?cname(C[here]):'';r.hidden=!t;r.lastChild.textContent=t} // 無線表を開いている間も、今いる場所を伝えられるようにする
 function hud(){
-  nextTask();aimHud();recHud();gapHud();overHud();if(!shift)return;const w=!shift.demo&&(!gps||Date.now()-gps.t>10000);nowAt=veh&&!w&&gps?.acc<=35?placeAt(veh.x,veh.y,nowAt):null;const c=here>=0?C[here]:nowAt?.k.length&&C.find(c=>c.key===nowAt.k[0])||null; // 道の幅より測位がずれても、呼び名の道にいるとみなす
+  nextTask();aimHud();recHud();gapHud();tintHud();overHud();if(!shift)return;const w=!shift.demo&&(!gps||Date.now()-gps.t>10000);nowAt=veh&&!w&&gps?.acc<=35?placeAt(veh.x,veh.y,nowAt):null;const c=here>=0?C[here]:nowAt?.k.length&&C.find(c=>c.key===nowAt.k[0])||null; // 道の幅より測位がずれても、呼び名の道にいるとみなす
   const off=c&&lax(c)&&cstat(c)===3; // 担当に入れていない道など。残りがあるようには見せない
   $('cprog').style.visibility=c&&!off?'visible':'hidden';
   $('cbar').style.width=(c&&!off?Math.min(100,pct(c)/fullC(c)*100):0)+'%';$('cpct').textContent=!c?'':off?c.road?'夏道':c.when==='all'?trod(c)?`踏んだ分 ${pct(c)}%`:'みんなで踏む':WHEN[c.when]:pct(c)+'%';$('now').classList.toggle('off',!!off);nameHud(c,nowAt);
@@ -785,7 +805,27 @@ $('iback').onclick=e=>{unlock();const k=parked(),b=e.currentTarget;
   else engineOn()};
 $('irep').onclick=()=>{unlock();closeForm()};$('ifin').onclick=()=>{unlock();endForm()}; // エンジンを切ったあとの、2つの道
 /* 天気。始業のアイドル中に押しておくと、日報に入る */
-$('iwx').innerHTML=`<button data-f>予報</button>${NP.WX.map(t=>`<button aria-pressed="false">${t}</button>`).join('')}`;
+/* 天気の絵。圏外でも出るように、ここに線と面で持つ。色は style.css の --w… で、昼と夜の表示に合わせる */
+const WPIC=(()=>{
+  const cl=(x,y,s,k)=>`<path class="${k}" transform="translate(${x} ${y})scale(${s})" d="M8.2 21.5a7.2 7.2 0 0 1-.9-14.34A10.2 10.2 0 0 1 26.8 8.9a6.4 6.4 0 0 1-.6 12.6z"/>`; // 雲。幅34、高さ22ほど
+  const rays=(x,y,a,b,L)=>L.map(d=>{const r=d*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return`M${(x+c*a).toFixed(1)} ${(y+s*a).toFixed(1)}L${(x+c*b).toFixed(1)} ${(y+s*b).toFixed(1)}`}).join('');
+  const sun=(x,y,r,a,b,L)=>`<path class="s" d="${rays(x,y,a,b,L)}"/><circle class="su" cx="${x}" cy="${y}" r="${r}"/>`,moon=(x,y,s)=>`<path class="mo" transform="translate(${x} ${y})scale(${s})" d="M3.6-9.4A10 10 0 1 0 9.6 3.4 8.2 8.2 0 0 1 3.6-9.4z"/>`;
+  const all=[0,45,90,135,180,225,270,315],big=n=>n?moon(19.5,20.5,1.35)+'<path class="mo" d="M31 7.5l1.1 2.9L35 11.5l-2.9 1.1L31 15.5l-1.1-2.9L27 11.5l2.9-1.1z"/>':sun(20,20,7.8,11.6,15.8,all),half=n=>n?moon(27.5,11.5,.88):sun(27,12.5,5.6,8.2,11.2,[225,270,315,0,45]);
+  const flake=(x,y,r)=>[90,30,150].map(d=>{const a=d*Math.PI/180,c=(Math.cos(a)*r).toFixed(1),s=(Math.sin(a)*r).toFixed(1);return`M${(x- -c).toFixed(1)} ${(y- -s).toFixed(1)}L${(x-c).toFixed(1)} ${(y-s).toFixed(1)}`}).join(''),fl=L=>`<path class="fl" d="${L.map(q=>flake(...q)).join('')}"/>`,dr=(L,h=5)=>`<path class="dr" d="${L.map(([x,y])=>`M${x} ${y}l-${(h*.42).toFixed(1)} ${h}`).join('')}"/>`;
+  const C1=cl(3.5,5.5,1,'c1'),up=cl(3.5,2,.98,'c1'),P={
+    sun:big,part:n=>half(n)+cl(2,12,.94,'c1'),cloud:()=>cl(14.5,4.5,.72,'c2')+cl(2,11,.98,'c1'),
+    fog:()=>cl(4.5,1,.92,'c1')+'<path class="fo" d="M7 27h26M11 32h22M7 37h18"/>',
+    driz:()=>up+dr([[12.5,28.5],[21,28.5],[29,28.5]],3.2)+dr([[17,34],[25.5,34]],3.2),rain:()=>up+dr([[13,27.5],[21.5,27.5],[30,27.5]],9),
+    ice:()=>up+dr([[12.5,27.5],[29,27.5]],8)+fl([[20,32,4]]),snow:()=>up+fl([[11,30,3.3],[20.5,34,3.3],[30,30,3.3]]),
+    heavy:()=>cl(3.5,.5,.98,'c3')+fl([[9,27.5,3.5],[20,27.5,3.5],[31,27.5,3.5],[14.5,35.5,3.5],[25.5,35.5,3.5]]),
+    srain:n=>half(n)+cl(2,8.5,.86,'c1')+dr([[11,31],[18.5,31],[26,31]],6),ssnow:n=>half(n)+cl(2,7.5,.86,'c1')+fl([[9.5,32.5,3.2],[18.5,35,3.2],[27.5,32.5,3.2]]),
+    bolt:()=>cl(3.5,1,.98,'c3')+'<path class="bo" d="M22.5 20.5l-8 10.2h5.3L17 38.5l10-11.2h-5.6l3.7-6.8z"/>',
+    bliz:()=>'<path class="fo" d="M4.5 12.5h17a4.3 4.3 0 1 0-4.3-4.3M4.5 20h26a4.3 4.3 0 1 0-4.3-4.3"/>'+fl([[9,29.5,4],[20.5,34.5,4],[31,28.5,4]])};
+  return(k,n)=>`<svg class="wp" viewBox="0 0 40 40" aria-hidden="true">${(P[k]||P.cloud)(n)}</svg>`;
+})();
+const WXK=k=>k<2?'sun':k<3?'part':k<4?'cloud':k<50?'fog':k<60?'driz':k===66||k===67?'ice':k<70?'rain':k===75?'heavy':k<80?'snow':k<83?'srain':k<90?'ssnow':'bolt';
+const WXJ={晴:'sun',曇:'cloud',雨:'rain',雪:'snow',吹雪:'bliz',霧:'fog'}; // 日報の天気の絵
+$('iwx').innerHTML=`<button data-f>予報</button>${NP.WX.map(t=>`<button aria-pressed="false">${WPIC(WXJ[t])}<span>${t}</span></button>`).join('')}`;
 $('iwx').onclick=e=>{const q0=e.target.closest('button'),t=q0?.textContent;if(!t||!shift)return;unlock();if('f'in q0.dataset){wxSheet();return}const f=shift.f??={},q=new Set(f.wx);if(!q.delete(t))q.add(t);f.wx=NP.WX.filter(t=>q.has(t));saveShift();idleHud()};
 $('ibar').addEventListener('pointerdown',()=>{if(shift?.idle&&!idleLeft())shift.idle.ok=true});
 $('ihome').onclick=()=>homeSheet();$('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=$('smach').onclick=()=>{tab='mach';menu()};
@@ -2064,7 +2104,7 @@ function drawZ(c){ // 升目を1画素にした絵を作り、引き伸ばして
 
 /* ---------- SnowSatの積雪 ---------- */
 // 本人がSnowSatの画面から保存したCSVを、端末の中で読む（計算は snow.js）。中身はこのiPhoneの中だけに残し、控えのファイルにも入れない
-const SN=window.SNOW,saveSnow=()=>{saveKV('snow',snow);rezone()},when1=e=>md(e.t)+(e.nt?'':hm(e.t)),cmd=v=>`${Math.round(v)?cmt(Math.round(v)):'±0'} cm`,cmOf=v=>`${Math.round(v)<0?'−':''}${Math.abs(Math.round(v))} cm`;
+const SN=window.SNOW,saveSnow=()=>{TN=null;tn0='';saveKV('snow',snow);rezone();tintHud()},when1=e=>md(e.t)+(e.nt?'':hm(e.t)),cmd=v=>`${Math.round(v)?cmt(Math.round(v)):'±0'} cm`,cmOf=v=>`${Math.round(v)<0?'−':''}${Math.abs(Math.round(v))} cm`;
 function rezone(){if(zsig(zoneC())===zs0)return;openC=null;buildC();hud();stale=dirty=true} // 区切りの線や、番号の決まり方が変わったら、コースの範囲を作り直す
 const spot=n=>{const k=own(snow.to,n)?snow.to[n]:SN.guess(n);return k?C.find(c=>c.key===k)||null:null}; // スロープを出す、地図のコース
 const baseI=()=>snow.b?snow.L.findIndex(e=>e.t===snow.b):-1; // 基準の日が、何番目の記録か
@@ -2292,18 +2332,19 @@ function wxRead(j){ // 数字だけを受け取る。降った量と天気は、
   const P=(Array.isArray(j)?j:[j]).map(o=>{const h=o?.hourly||{},v=(k,i)=>{const x=h[k]?.[i];return typeof x==='number'&&isFinite(x)?x:null};return(Array.isArray(h.time)?h.time:[]).slice(0,-1).map((t,i)=>({t:t*1e3,k:v('weather_code',i+1),s:v('snowfall',i+1),r:v('precipitation',i+1),c:v('temperature_2m',i),w:v('wind_speed_10m',i),g:v('wind_gusts_10m',i),d:v('wind_direction_10m',i)})).filter(e=>e.t>0&&e.c!=null)});
   return P.length===WXP.length&&P.every(L=>L.length)?P:null;
 }
+const wxPic=(k,t)=>k==null?'':WPIC(WXK(k),sunAlt(t+18e5)<-.83); // 日が出ていない時間は、月の絵にする
 const wxSample=()=>{const t=Math.floor(Date.now()/WXH)*WXH;return{t:Date.now(),demo:1,p:WXP.map((_,q)=>[...Array(36)].map((_,i)=>{const s=Math.round(Math.max(0,Math.sin((i-1)/5))*[17,13,9][q])/10;return{t:t+i*WXH,k:s>.3?73:s?71:3,s,r:s,c:[-8,-5,-2][q]-2*Math.sin(i/7),w:[5,3,2][q]+4*Math.max(0,Math.sin(i/6)),g:null,d:315}}))}},wxNow=()=>framed||shift?.demo?wxSample():wx,wxRows=(W,i)=>W.p[i].filter(e=>e.t+WXH>Date.now());
 function wxGet(){ // 取れたら true
   return wxb||=(async()=>{await null;const c=new AbortController(),k=setTimeout(()=>c.abort(),15e3);try{const r=await fetch(WXU,{signal:c.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}),p=r.ok?wxRead(await r.json()):null;if(!p)return false;wx={t:Date.now(),p};db.set('wx',wx);return true}catch(e){return false}finally{clearTimeout(k);wxb=null;wxBtn()}})();
 }
-function wxBtn(){const W=wxNow(),e=W&&Date.now()-W.t<6*WXH&&wxRows(W,0)[0];$('vwx').textContent=e?`${WXC(e.k)} ${deg(e.c)}℃`:''} // はじめの画面のボタンに、山頂の今を出す
+function wxBtn(){const W=wxNow(),e=W&&Date.now()-W.t<6*WXH&&wxRows(W,0)[0];$('vwx').textContent=e?`山頂 ${deg(e.c)}℃`:'';const h=e?wxPic(e.k,e.t):'',p=$('wpic');if(p.dataset.h!==h){p.dataset.h=h;p.innerHTML=h}$('swx').setAttribute('aria-label',e?`天気。山頂は今、${WXC(e.k)}、${deg(e.c)}℃`:'天気')} // はじめの画面のボタンに、山頂の今を出す
 const wxAuto=()=>{if(wx&&!framed&&!shift?.demo&&document.visibilityState==='visible'&&Date.now()-wx.t>WXH)wxGet();else wxBtn()}; // 一度でも天気を開いた人だけ、1時間ごとに取り直す
 db.get('wx').then(v=>{if(v?.p){const old=v.p.length===2;wx=old?{...v,p:[v.p[0],[],v.p[1]]}:v;if(old&&!framed)wxGet()}wxAuto()}).catch(()=>{});setInterval(wxAuto,6e5);document.addEventListener('visibilitychange',wxAuto);
 function wxSheet(keep){
   const W=wxNow(),live=()=>!$('sheet').hidden&&$('shead').textContent==='この後の天気',R=W?wxRows(W,wxi).slice(0,24):[],T=R.slice(0,12),s1=v=>v.toFixed(1),sum=k=>T.reduce((s,e)=>s+(e[k]||0),0),top=T.reduce((a,e)=>(e.w??-1)>(a?.w??-1)?e:a,null),lo=Math.min(...T.map(e=>e.c)),hi=Math.max(...T.map(e=>e.c)),snowy=sum('s')>=.05||sum('r')<.1,D=uniq(R.map(e=>md(e.t))),gust=R.some(e=>e.g!=null),wait=!!wxb,ask=(re)=>{if(framed||shift?.demo){toast('見本の数字です。本物の予報は、アプリで見られます');return}const p=wxGet();wxSheet(true);p.then(ok=>{if(!live())return;wxSheet(true);if(!ok)toast(re||!wx?'予報を取れませんでした。電波のある所で、もう一度押してください':'新しい予報を取れなかったので、前に取ったものを出しています')})};
   sheet('この後の天気',`<div class="seg wxs">${WXP.map((p,i)=>`<button data-a="p" data-v="${i}" aria-pressed="${i===wxi}">${p.n}<small>約${p.h.toLocaleString()} m</small></button>`).join('')}</div>
-  ${T.length?`<h3>これから${T.length}時間</h3><dl class="sum wx"><div><dt>${snowy?'雪':'雨'}</dt><dd>${snowy?Math.round(sum('s')*(sum('s')<3?10:1))/(sum('s')<3?10:1):s1(sum('r'))}<small>${snowy?'cm':'mm'}</small></dd></div><div><dt>気温</dt><dd>${deg(lo)}${deg(lo)===deg(hi)?'':`〜${deg(hi)}`}<small>℃</small></dd></div><div><dt>風（最大）</dt><dd>${top?.w==null?'–':Math.round(top.w)}<small>m/s ${WXD(top?.d)}</small></dd></div></dl>
-  <table class="wxt"><thead><tr><th>時刻</th><th>天気</th><th>雪 cm</th><th>気温 ℃</th><th>風 m/s</th></tr></thead>${D.map(d=>`<tbody><tr class="d"><th colspan="5">${d}</th></tr>${R.filter(e=>md(e.t)===d).map(e=>`<tr><th>${new Date(e.t).getHours()}時</th><td>${WXC(e.k)}</td><td class="sn"><i style="width:${Math.min(100,(e.s||0)*25)}%"></i><b>${e.s>=.05?s1(e.s):e.r>=.1?`<small>雨 ${s1(e.r)} mm</small>`:'<small>–</small>'}</b></td><td>${deg(e.c)}</td><td><small>${WXD(e.d)}</small> ${e.w==null?'–':Math.round(e.w)}${e.g!=null?`<small>（${Math.round(e.g)}）</small>`:''}</td></tr>`).join('')}</tbody>`).join('')}</table><p>雪は、その時刻からの1時間に積もる深さです。${gust?'風の（　）は、瞬間の強さです。':''}</p>`:`<p>${wait?'予報を取っています。':'まだ予報がありません。電波のある所で「予報を取る」を押してください。'}</p>`}
+  ${T.length?`<h3>これから${T.length}時間</h3><ol class="wxn">${R.filter((e,i)=>i<13&&i%3===0).map((e,i)=>`<li><b>${i?`${new Date(e.t).getHours()}時`:'今'}</b>${wxPic(e.k,e.t)}<span>${WXC(e.k)}</span></li>`).join('')}</ol><dl class="sum wx"><div><dt>${snowy?'雪':'雨'}</dt><dd>${snowy?Math.round(sum('s')*(sum('s')<3?10:1))/(sum('s')<3?10:1):s1(sum('r'))}<small>${snowy?'cm':'mm'}</small></dd></div><div><dt>気温</dt><dd>${deg(lo)}${deg(lo)===deg(hi)?'':`〜${deg(hi)}`}<small>℃</small></dd></div><div><dt>風（最大）</dt><dd>${top?.w==null?'–':Math.round(top.w)}<small>m/s ${WXD(top?.d)}</small></dd></div></dl>
+  <table class="wxt"><thead><tr><th>時刻</th><th>天気</th><th>雪 cm</th><th>気温 ℃</th><th>風 m/s</th></tr></thead>${D.map(d=>`<tbody><tr class="d"><th colspan="5">${d}</th></tr>${R.filter(e=>md(e.t)===d).map(e=>`<tr><th>${new Date(e.t).getHours()}時</th><td class="wc"><div>${wxPic(e.k,e.t)}<span>${WXC(e.k)}</span></div></td><td class="sn"><i style="width:${Math.min(100,(e.s||0)*25)}%"></i><b>${e.s>=.05?s1(e.s):e.r>=.1?`<small>雨 ${s1(e.r)} mm</small>`:'<small>–</small>'}</b></td><td>${deg(e.c)}</td><td><small>${WXD(e.d)}</small> ${e.w==null?'–':Math.round(e.w)}${e.g!=null?`<small>（${Math.round(e.g)}）</small>`:''}</td></tr>`).join('')}</tbody>`).join('')}</table><p>雪は、その時刻からの1時間に積もる深さです。${gust?'風の（　）は、瞬間の強さです。':''}</p>`:`<p>${wait?'予報を取っています。':'まだ予報がありません。電波のある所で「予報を取る」を押してください。'}</p>`}
   <button class="wide${T.length?'':' pri'}" data-a="re"${wait?' disabled':''}>${wait?'取っています':T.length?'予報を取り直す':'予報を取る'}</button>
   <p>${W?.demo?'見本の数字です。':wx?`${sd(wx.t)} ${hm(wx.t)}に取った予報です。`:''}数字は計算で出した予報で、実際とは違うことがあります。</p>
   <a class="btn wide out" href="https://tenki.jp/leisure/3/23/150/90713/1hour.html" target="_blank" rel="noopener noreferrer">ほかの予報を見る（tenki.jp）</a>
@@ -2508,7 +2549,7 @@ function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは
   const{s,c}=T[i],f=s.f??={},P=(f.per??={})[c.v||c.name||'-']??={},m=carOf(c),L=live(s),save=()=>keepRec(s),again=(keep=true)=>{const N=pairs(sameDay(L?summary():s)),k=N.findIndex(x=>x.s.id===s.id&&(s.man||x.c.name===c.name));nipForm(N,k<0?Math.min(i,N.length-1):k,old,keep)};
   const prev=hist.find(h=>h!==s&&h.f?.in&&h.f?.out),kind=P.kind??c.kind??kindOf(m),pre=P.pre??c.pre??preOf(m),W=workOf(s,c),K=chkOf(s,c),F=L?fuelOf(c.v):c.fuel||[],memo=L?shift.memo:s.memo||'',rq=(s.tasks||[]).filter(t=>t.type==='req'&&t.done).map(t=>`要請 ${t.title}${t.from?`（${t.from}）`:''}`).filter(t=>!memo.includes(t));
   if(L&&c.ww&&P.w0===undefined&&m?.wh!=null)P.w0=m.wh;
-  const opts=(a,A,on)=>`<div class="opts">${A.map((t,k)=>`<button data-a="${a}" data-v="${k}" aria-pressed="${!!on(t)}">${t}</button>`).join('')}</div>`,tm=(id,l,v)=>`<label>${l}<input type="time" id="${id}" value="${v||''}"></label>`,nu=(id,l,v)=>`<label>${l}<input type="text" inputmode="decimal" autocomplete="off" id="${id}" maxlength="9" value="${v==null?'':v.toFixed(1)}"></label>`,tx=(id,l,v,n,o='')=>`<label for="${id}">${l}</label><input type="text" id="${id}" maxlength="${n}" autocomplete="off" value="${esc(v||'')}" ${o}>`;
+  const opts=(a,A,on)=>`<div class="opts">${A.map((t,k)=>`<button data-a="${a}" data-v="${k}" aria-pressed="${!!on(t)}">${a==='wx'?WPIC(WXJ[t]):''}${t}</button>`).join('')}</div>`,tm=(id,l,v)=>`<label>${l}<input type="time" id="${id}" value="${v||''}"></label>`,nu=(id,l,v)=>`<label>${l}<input type="text" inputmode="decimal" autocomplete="off" id="${id}" maxlength="9" value="${v==null?'':v.toFixed(1)}"></label>`,tx=(id,l,v,n,o='')=>`<label for="${id}">${l}</label><input type="text" id="${id}" maxlength="${n}" autocomplete="off" value="${esc(v||'')}" ${o}>`;
   const M=s.man?manHead(s,c):'',last=s.man&&c.m0==null&&lastHour(s,c);
   sheet(s.man?'日報の手入力':'日報の記入',`${L?'<p>入れた内容は、そのつど残ります。途中で閉じても消えません。</p>':''}${T.length>1&&(!s.man||hist.includes(s))?`<div class="chips">${T.map((x,k)=>`<button data-a="t" data-v="${k}" aria-pressed="${k===i}">${x.s.man&&!workOf(x.s,x.c)[0].a?`${k+1}回目`:hm(x.s.start)+'〜'}　${esc(x.c.name||'車両')}</button>`).join('')}</div>`:''}${M}
   <h3>天気</h3>${opts('wx',NP.WX,t=>f.wx?.includes(t))}<input type="text" id="nwo" maxlength="10" autocomplete="off" value="${esc(f.wo||'')}" placeholder="ほかに書くこと（例：強風）" aria-label="天気のほかに書くこと">
