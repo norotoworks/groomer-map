@@ -36,12 +36,12 @@ function when(s){ // ファイル名の日時。時刻がなければ nt、日�
   let h=+(m[4]||0);if(/午後|pm/i.test(m[6])&&h<12)h+=12;if(/午前|am/i.test(m[6])&&h===12)h=0;
   const d=new Date(+m[1],m[2]-1,+m[3],h,+(m[5]||0));return d.getDate()!==+m[3]?null:{t:d.getTime(),...(m[4]?{}:{nt:1})};
 }
-const sure=(c,th)=>c!==null&&c>=th; // 信頼指数が境目より低い所や、指数のない所は、はっきりしないとする
-function rows(L,i,th){ // i 番目の記録の行と、同じスロープがある直近の前の記録との差。ok,dk:はっきりしているか
-  return L[i].r.map(([n,d,a,v,c])=>{let p=null;if(d!==null)for(let j=i+1;j<L.length&&!p;j++){const q=L[j].r.find(q=>q[0]===n&&q[1]!==null);if(q)p={e:L[j],d:q[1],c:q[4]}}
+const sure=(c,th)=>c!==null&&c>=th; // 信頼指数が境目より低い所や、指数のない所は、目安とする
+function rows(L,i,th,b){ // i 番目の記録の行と、同じスロープがある直近の前の記録との差。b:基準にする記録の番号（その日にないスロープは、それより前でいちばん近い日を使う）　ok,dk:信頼指数が境目より高く、数字をそのまま見てよいか
+  return L[i].r.map(([n,d,a,v,c])=>{let p=null;if(d!==null)for(let j=b??i+1;j<L.length&&!p;j++){const q=L[j].r.find(q=>q[0]===n&&q[1]!==null);if(q)p={e:L[j],d:q[1],c:q[4]}}
     return{n,d,a,v,c,ok:d!==null&&d>=0&&sure(c,th),p,dd:p?Math.round((d-p.d)*10)/10:null,dk:!!p&&sure(c,th)&&sure(p.c,th)}});
 }
-function join(Q){ // 1つのコースが、いくつかのスロープに分かれているとき。広さで重みをつけた平均にする。1つでもはっきりしなければ、全体もそうする
+function join(Q){ // 1つのコースが、いくつかのスロープに分かれているとき。広さで重みをつけた平均にする。1つでも目安なら、全体も目安にする
   Q=Q.filter(q=>q.d!==null);if(!Q.length)return null;const mean=(k,L)=>{let s=0,w=0;for(const q of L){const g=q.a>0?q.a:1;s+=q[k]*g;w+=g}return s/w},D=Q.filter(q=>q.p);
   return{d:mean('d',Q),ok:Q.every(q=>q.ok),dd:D.length?mean('dd',D):null,dk:D.length===Q.length&&D.every(q=>q.dk)};
 }
@@ -73,7 +73,7 @@ function zones(t,xy){ // [{k:番号,o:ほかにありうる番号,n:名前,…ge
   for(const f of(Array.isArray(j?.features)?j.features:[]).slice(0,400)){const q=f?.properties||{},z=G(f?.geometry);if(z)O.push({k:key(String(q.no??'')),o:(Array.isArray(q.or)?q.or:[]).map(v=>key(String(v))).filter(Boolean),n:String(q.name??'').trim().slice(0,40),...z})}
   return O.length?O:null;
 }
-/* 追加データ。区切りの線のファイルに、踏む範囲、道、目印、崖、配車表の言葉、注意、予定、写真を足したもの（plus,notes,days,pics）。
+/* 追加データ。区切りの線のファイルに、踏む範囲、道、目印、崖、配車表の言葉、注意、予定、写真、車両と無線番号とスタンドの一覧、配られた資料の要点、積雪のCSVを足したもの（plus,notes,days,pics,lists,docs,snow）。
    隊の中だけの情報なので、使う人が自分の端末で読み込む。このアプリには入れない。形の決まったものだけを受け取り、違えば null */
 function pack(t,xy){
   const j=read(t),q=j?.plus;if(!q||typeof q!=='object')return null;const G=geo(xy),L=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],T=(v,n=60)=>typeof v==='string'?v.trim().slice(0,n):'',N=(v,a,b)=>typeof v==='number'&&v>=a&&v<=b?v:null,K=v=>(Array.isArray(v)?v:[]).map(v=>T(v)).filter(Boolean).slice(0,60);
@@ -88,6 +88,9 @@ function pack(t,xy){
   return{c,m,h,w,q:pl,s:L(q.pairs).slice(0,30).map(o=>({n:T(o.name),c:K(o.courses)})).filter(o=>o.n&&o.c.length>1),from:T(q.from),
     notes:L(j.notes).slice(0,500).map(o=>({a:T(o.area,30),c:K(o.courses),t:T(o.text,400),...(T(o.on)?{on:T(o.on)}:{})})).filter(o=>o.t),
     days:L(j.days).slice(0,1e3).filter(o=>D.test(o.date)&&T(o.name)).map(o=>({id:T(o.id)||`p${o.date}-${T(o.name)}`,d:o.date,h:T(o.hours,30),n:T(o.name),c:K(o.courses),m:T(o.memo,200)})),
+    docs:L(j.docs).slice(0,20).map(d=>({n:T(d.name,20),u:T(d.sub,30),f:T(d.from,90),p:T(d.lead,120),s:L(d.parts).slice(0,40).map(s=>({h:T(s.head,40),g:T(s.page,12),l:L(s.items).slice(0,80).map(o=>({t:T(o.text,400),n:T(o.no,8),b:T(o.head,60),q:o.say==='o'||o.say==='x'?o.say:'',c:K(o.courses)})).filter(o=>o.t)})).filter(s=>s.l.length)})).filter(d=>d.n&&d.s.length),
+    snow:L(j.snow).slice(0,60).map(o=>{const r=typeof o.csv==='string'&&o.csv.length<4e5?parse(o.csv):null,w=when(T(o.file,90));return r&&w?{...w,r,base:o.base===true}:null}).filter(Boolean),
+    lists:(Array.isArray(j.lists)?j.lists:[]).filter(t=>typeof t==='string'&&t.length<4e4).slice(0,12),
     pics:Object.fromEntries(Object.entries(j.pics&&typeof j.pics==='object'?j.pics:{}).filter(([,v])=>typeof v==='string'&&v.length<8e6).slice(0,20))};
 }
 function pair(R,Z){ // 記録の行と線を結ぶ。番号が同じものを、面積でも確かめる。番号がはっきりしない線は、面積がほぼ同じときだけ使う
