@@ -1055,7 +1055,7 @@ function machTab(keep){
   let sure=false,sure2=false;
   act=(a,v,b)=>{
     if(a==='h'||a==='g'||a==='o'){meterForm(a);return}if(a==='fuel'){fuelSheet();return}if(a==='car'){carSheet();return}if(a==='all'){fg=null;fleetView();return}if(a==='paste'){pasteSheet();return}if(a==='no'){carForm(mach);return}if(a==='spec'){modelOf(mach)?specSheet(mach):specList(mach);return}
-    if(a==='home'){pinMe();home=mach.id;toast(`${cn(mach)}を担当車両にしました${myNo()?`。自分の無線は ${myNo()} のままです`:''}`)}
+    if(a==='home'){pinMe();home=mach.id;homeBy(0);toast(`${cn(mach)}を担当車両にしました${myNo()?`。自分の無線は ${myNo()} のままです`:''}`)}
     if(a==='rm'){if(!sure2){sure2=true;b.textContent='もう一度押すと消えます';return}fleet=fleet.filter(m=>m!==mach);mach=car(home)}
     if(a==='on'){closeSheet();engineOn();return}
     if(a==='off'){if(!sure){sure=true;b.textContent='もう一度押す';return}closeSheet();engineOff();return}
@@ -1614,11 +1614,13 @@ function setHome(m){ // 担当車両を決める。番号を入れずに始め�
     const u=shift?.use.find(u=>u.v===b.id);if(u&&u.m0==null&&b.h!=null){u.m0=b.h;u.was={h:b.h,at:b.at,rd:b.rd};saveShift()}} // 作業中なら、始動時の値もその車両のものにする
   home=m.id;if(!shift)mach=m;pinMe();saveMach();layout();return m;
 }
+function homeBy(on){if(on)set.hw=home;else delete set.hw;saveKV('set',set)} // 名前から決めた担当車両は、名前を選び直したら決め直す。手で選んだ担当車両は、そのまま残す
+function noHome(){let b=fleet.find(m=>!m.name);if(!b)fleet.push(b={...MACH,id:'v'+Date.now(),log:[]});home=b.id;mach=b;saveMach()} // 担当車両を、まだ決めていない形に戻す
 function mineSheet(t,{p,all,back}={}){ // t:入ったもの　追加データを入れたあと、まだ担当車両がないときに選んでもらう。無線表があれば、先に人を選ぶ　p:車両が何台もある人　all:人は決まっていて、車両だけを選ぶ　back:選んだあとに戻る所
   if(!p&&!all&&crewed()){whoSheet({t,back});return}
   const L=carOrder().filter(m=>m.name&&(!p||carsOf(p).includes(m))),T=uniq(L.map(carTeam)).sort(byTeam),row=m=>`<li><button class="row" data-a="m" data-v="${m.id}"><span>${esc(m.name)}<small>${esc([whoIs(m).map(r=>r.name).join('、'),mLabel(m)!==m.name&&mLabel(m)].filter(Boolean).join('　'))}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`;
   sheet('担当車両を選ぶ',`${p?`<p>${esc(p.name)}（無線 ${esc(p.no)}）の車両は、${L.length}台あります。</p><p><b>いつも乗る車両を押してください。</b></p>`:all?'<p><b>いつも乗る車両を押してください。</b>アワメーターと、オイルやグリスの時期が出ます。自分の無線番号は変わりません。</p>':`${t?`<p>${esc(t)}が入りました。</p>`:''}<p><b>自分の担当車両を押してください。</b>無線番号と、日報の氏名も決まります。</p>`}${[...T,...L.some(m=>!carTeam(m))?['']:[]].map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list how">${L.filter(m=>carTeam(m)===g).map(row).join('')}</ul>`).join('')}<button class="link wide" data-a="no">あとで選ぶ</button>`,{});
-  act=(a,v)=>{const m=a==='m'&&setHome(car(v)),w=m&&whoIs(m)[0];if(back)back();else closeSheet();if(m)toast(`${m.name}${w&&kin(w.name)===kin(me())?`（${w.name}）`:''}を担当にしました`)};
+  act=(a,v)=>{const m=a==='m'&&setHome(car(v)),w=m&&whoIs(m)[0];if(m)homeBy(!!p);if(back)back();else closeSheet();if(m)toast(`${m.name}${w&&kin(w.name)===kin(me())?`（${w.name}）`:''}を担当にしました`)};
 }
 const bare=s=>norm(s).replace(/\s/g,''),teamCount=L=>{const n={};for(const r of L)n[r.g||'班なし']=(n[r.g||'班なし']||0)+1;return Object.entries(n).sort((a,b)=>byTeam(a[0],b[0])).map(e=>`${e[0]} ${e[1]}`).join('、')};
 function addMen(L){ // 同じ番号で同じ人なら書き足す。名字だけで登録してあった人も同じ人とみなす
@@ -2357,7 +2359,7 @@ async function takePack(t){
 }
 function dropPack(){const was={plus,notes,days,docs};plus=null;notes=[];docs=[];days=days.filter(e=>e.u);const put=()=>{saveKV('plus',plus);saveKV('notes',notes);saveKV('days',days);saveKV('docs',docs);rezone();dayHud();machHud()};put();return()=>{({plus,notes,days,docs}=was);put()}}
 function packed(r){ // 入れたことを知らせて、担当車両がまだなら、続けて選んでもらう
-  pinMe();const hi=!$('sheet').hidden&&$('shead').textContent===HELLO[0],back=hi?()=>setupSheet():null,R=meR(),V=R&&!car(home).name?carsOf(R):[];if(V.length===1)setHome(V[0]);
+  pinMe();const hi=!$('sheet').hidden&&$('shead').textContent===HELLO[0],back=hi?()=>setupSheet():null,R=meR(),V=R&&!car(home).name?carsOf(R):[];if(V.length===1){setHome(V[0]);homeBy(1)}
   const ask=!car(home).name&&(crewed()?!R||V.length>1:fleet.some(m=>m.name))||crewed()&&!me();if(ask)mineSheet(V.length>1?'':r.all,{p:V.length>1?R:null,back});else if(hi)setupSheet();else redraw();machHud();
   toast(ask||hi?'追加データを読み込みました':r.say,async()=>{await r.undo();if(!$('sheet').hidden){if(hi)setupSheet();else if(ask)closeSheet();else redraw()}machHud()});
 }
@@ -2485,7 +2487,9 @@ function whoSheet(o={}){ // 自分を選ぶ。o.t:追加データを入れたあ
   act=(a,v)=>{
     if(a==='no'){if(o.back)o.back();else closeSheet();return}const r=a==='who'?radio[v]:{name:$('wna').value.trim(),no:$('wno').value.normalize('NFKC').trim()};if(!r.name){sayTo('名前を入れてください。');return}
     set.me=r.name;set.no=r.no;set.no=r.no||meR()?.no||'';if(set.row&&kin(sur(r.name))!==set.row.n)delete set.row;saveKV('set',set);
-    const V=car(home).name?[]:carsOf(r),m=V.length===1?setHome(V[0]):null;machHud();if(V.length>1){mineSheet('',{p:r,back:o.back});return}
+    const O=carsOf(r),again=!shift&&set.hw===home&&!O.some(m=>m.id===home),ride=again&&mach.id!==home?mach:null;if(again&&O.length!==1){noHome();homeBy(0)}
+    const V=car(home).name&&!again?[]:O,m=V.length===1?setHome(V[0]):null;if(m)homeBy(1);if(ride){mach=ride;saveMach();layout()}machHud(); // ride:今日だけ乗ると決めた車両は、そのまま
+    if(V.length>1){mineSheet('',{p:r,back:o.back});return}
     if(o.back)o.back();else closeSheet();toast(`${r.name}${set.no?`（無線 ${set.no}）`:''}にしました${m?`。担当は${m.name}です`:''}`)};
 }
 const me=()=>set.me||whoIs({no:set.no||car(home).no})[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
