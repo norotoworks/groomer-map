@@ -3008,7 +3008,7 @@ async function turnEW(){
   if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
   else{layout();whole();autoPlan();setTimeout(weighNew,4000)}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
-    const sw=navigator.serviceWorker,had=!!sw?.controller;sw?.register('sw.js').catch(()=>{});
+    const sw=navigator.serviceWorker,had=!!sw?.controller,reg=()=>sw?.register('sw.js').catch(()=>{});if(document.readyState==='complete')reg();else addEventListener('load',reg,{once:true}); // 圏外の用意は、画面とアイコンの絵が届いてから始める
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();

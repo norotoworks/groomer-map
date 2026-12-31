@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>雪上車</title>
+<link rel="preload" as="image" href="icon-180.png?v=14" fetchpriority="high"><!-- ホーム画面に入れる時の絵。遅い通信で間に合わないと、頭文字だけのアイコンになるので、いちばん先に取る -->
 <meta name="claude:search" content="野沢温泉スキー場の圧雪作業で使う地図アプリの試作版。雪上車の位置を地図に出し、圧雪した範囲を白い筋で塗りつぶす。圧雪の開始を押し忘れて走った線は、あとから圧雪した線に直せる。担当コースと要請のタスク、手書きの配車表の写真から車両と担当コースを入れる読み取り、無線番号の一覧、圧雪範囲と夏道の登録、過去の走行の再生、背景は地形と航空写真を切り替えられる。危険箇所や目印のピン、接近警告、ピンの方向を重ねるカメラ画面（AR）、エンジンの始動と停止、始業と終業のアイドルタイマー（始業のアイドルが終わると圧雪を自動で開始）、アワメーターによるグリスアップとオイル交換のお知らせ、給油した場所と量、作業日報を扱う。SnowSatの公式画面を開くボタンがある（ログインは開いた先で本人が行う）。本人がSnowSatから保存したCSVを端末の中だけで読み、コースごとの積雪と前回との差を一覧と地図で見られる。日報は会社の用紙と同じ形のPDFになり、手入力でも作れて、何日分でもまとめて印刷と保存ができる。昼と夜で切り替わる暗い画面で、夜は青と白を抑えた暖色になる。snow groomer map, piste grooming tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
@@ -12,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="雪上車">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png?v=14">
+<link rel="icon" href="icon-180.png?v=14">
 <link rel="apple-touch-icon" href="icon-180.png?v=14">
 <link rel="stylesheet" href="style.css">
 </head>
