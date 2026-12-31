@@ -738,7 +738,8 @@ let sh=0;
 function machHud(){
   const h=est(),no=myNo(),mine1=no?`<p><u>自分の無線</u><strong>${esc(no)}</strong></p>`:''; // 番号は人のもの。乗る車両を変えても同じ
 $('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.id===home?'担当車両':'担当外'}</span><b>${esc(mach.name)}</b>${h==null?'':`<p><u>稼働時間${old()?`<small class="old">${sd(readAt(mach))}の値</small>`:''}</u><em>${h1(h)}<small>h</small></em></p>`}${mine1}<i>車両を変える</i>`:`<span>車両</span><b>未登録</b>${mine1}<i>${fleet.some(m=>m.name)?'車両を選ぶ':'番号を登録する'}</i>`;
-  $('smach').innerHTML=mach.g==null&&mach.o==null?'<span>アワメーターと前回の整備を入れると、グリスアップとオイル交換の時期を知らせます</span>'
+  const A=askHud();$('sdata').classList.toggle('yet',!framed&&!plus);
+  $('smach').innerHTML=A?`<span class="ask"><b>${A[0]}</b><small>${A[1]}</small></span>`:mach.g==null&&mach.o==null?'<span>アワメーターと前回の整備を入れると、グリスアップとオイル交換の時期を知らせます</span>'
     :Object.keys(MK).map(k=>{const s=mstat(k),[a,b]=(s?s.t:mach[k]==null?'前回が未登録':'–').split('（');return`<span class="lcd lv${s?.lv||0}"><span>${MK[k]}</span><b>${a.replace(/[\d,.]+/,'<em>$&</em>')}${b?`<small>（${b}</small>`:''}</b></span>`}).join('');
   planHud();const H=$('start').offsetHeight;if(H&&H!==sh){sh=H;resize()}
 }
@@ -840,7 +841,7 @@ const WXJ={晴:'sun',曇:'cloud',雨:'rain',雪:'snow',吹雪:'bliz',霧:'fog'};
 $('iwx').innerHTML=`<button data-f>予報</button>${NP.WX.map(t=>`<button aria-pressed="false">${WPIC(WXJ[t])}<span>${t}</span></button>`).join('')}`;
 $('iwx').onclick=e=>{const q0=e.target.closest('button'),t=q0?.textContent;if(!t||!shift)return;unlock();if('f'in q0.dataset){wxSheet();return}const f=shift.f??={},q=new Set(f.wx);if(!q.delete(t))q.add(t);f.wx=NP.WX.filter(t=>q.has(t));saveShift();idleHud()};
 $('ibar').addEventListener('pointerdown',()=>{if(shift?.idle&&!idleLeft())shift.idle.ok=true});
-$('ihome').onclick=()=>homeSheet();$('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=$('smach').onclick=()=>{tab='mach';menu()};
+$('ihome').onclick=()=>homeSheet();$('irec').onclick=()=>endRec();$('inip').onclick=()=>editReport(summary());$('idemo').onclick=endDemo;$('itime').onclick=()=>timeSheet();$('icar').onclick=$('scar').onclick=()=>carSheet();$('imeter').onclick=()=>meterForm('h');$('itask').onclick=()=>{tab='task';menu()};$('iduty').onclick=()=>dutySheet(false,true);$('ireq').onclick=()=>reqForm(null,true);$('idue').onclick=()=>{tab='mach';menu()};$('smach').onclick=()=>{if(askHud()){setupSheet();return}tab='mach';menu()};
 setInterval(()=>{
   const i=shift?.idle,end=i&&i.t+i.d*6e4;
   if(i&&!idleLeft()&&i.k==='start'&&set.auto&&inow()-end<108e5){bell=Date.now();ring();toWork(end)} // 3時間より長くたってから開いたときは、ひとりでには始めない
@@ -1030,7 +1031,7 @@ function leaveCar(to){ // 乗り換える前に、降りる車両のアワメー
 function carForm(m,back){ // m:直す車両　なし:新しい車両　back:一覧から開いたとき、登録のあとに戻る所
   const live=!!m&&legs(m.id).length>0; // 今日乗っている車両のアワメーターは、アイドルの画面と「車両」から直す
   sheet(m?.name?'車両の登録を直す':m?'車両を登録':'車両を追加',`<label for="cno">車両番号</label><input type="text" id="cno" class="big" maxlength="20" autocomplete="off" value="${esc(m?.name||'')}" placeholder="例：5号車"><p>数字だけ入れると「5号車」のように登録します。</p>
-  <label for="crn">いつも担当している人の無線番号</label><input type="text" id="crn" maxlength="16" autocomplete="off" value="${esc(m?.no||'')}" placeholder="例：12">
+  <label for="crn">いつも担当している人の無線番号</label><input type="text" id="crn" maxlength="16" autocomplete="off" value="${esc(m?.no||(m&&m.id===home&&!m.name?myNo():''))}" placeholder="例：12">
   <label for="cmo">機種</label><select id="cmo"><option value="">選ばない</option>${Object.entries(MK2).map(([k,[,n]])=>`<optgroup label="${n}">${GR.filter(q=>q.mk===k).map(q=>`<option value="${q.id}"${q.id===m?.mo?' selected':''}>${q.n}${q.kw||q.pt?`　${q.s}`:''}</option>`).join('')}</optgroup>`).join('')}</select>
   <div class="fld" id="cww"><span>ウインチ付き</span><button class="sw" role="switch" data-a="ww" aria-checked="${!!m?.ww}" aria-label="ウインチ付き"></button></div>${live?'':numIn('mv','アワメーター','','h')+`<p>${m?.h!=null?`いまの登録は ${sd(readAt(m))} の ${h1(m.h)} h です。変えないときは、空のままにします。`:'あとでも入れられます。'}</p>`}<p id="minfo"></p><button class="pri wide" data-a="ok">${m?'登録する':'追加して、この車両に乗る'}</button>${m?.name?'':'<button class="link wide" data-a="paste">車両リストをまとめて貼り付ける</button>'}`,{});
   let ww=!!m?.ww,sure=null;const see=()=>{$('cww').hidden=!grOf($('cmo').value)?.w};see();$('cmo').onchange=see;
@@ -1156,7 +1157,7 @@ addEventListener('pointerup',()=>release(),true);addEventListener('pointercancel
 /* 液晶の点灯。開いた時は、暗い所から明かりが入って文字が出る。中の切り替えは、一瞬だけ暗くする。その間も押せる */
 function backlight(turn){if(calm.matches||!$('slit').animate)return;$('slit').animate(turn?[{opacity:.72},{opacity:0}]:[{opacity:1},{opacity:1,offset:.22},{opacity:.12,offset:.5},{opacity:.3,offset:.62},{opacity:0}],{duration:turn?130:270,easing:'ease-out'})}
 function lightUp(L){if(calm.matches)return;L.forEach((e,i)=>e.animate?.([{opacity:0},{opacity:0,offset:.2},{opacity:.9,offset:.5},{opacity:.65,offset:.64},{opacity:1}],{duration:280,delay:Math.min(i*22,120),fill:'backwards',easing:'ease-out'}))}
-function closeSheet(){freed=false;$('sheet').hidden=$('shade').hidden=true;openC=null;act=null;stale=dirty=true;job?.terminate();job=null} // 写真を読んでいる途中なら、やめる
+function closeSheet(){if(!$('sheet').hidden&&HELLO.includes($('shead').textContent)&&!set.hi){set.hi=1;saveKV('set',set)}freed=false;$('sheet').hidden=$('shade').hidden=true;openC=null;act=null;stale=dirty=true;job?.terminate();job=null} // 写真を読んでいる途中なら、やめる
 $('sfind').onclick=()=>{if(!find1)return;ropen=!ropen;rq='';find1()};$('sclose').onclick=$('shade').onclick=closeSheet;addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet()});
 let act=null;
 let rubbed=false,rolled=0,brake=false; // 揺れる車内で一覧を動かしている間や、止めようとして触れたときは、ボタンを押したことにしない。rubbed:指で動かした　rolled:指で動かした一覧が最後に動いた時刻　brake:動いている所に触れた
@@ -1613,11 +1614,11 @@ function setHome(m){ // 担当車両を決める。番号を入れずに始め�
     const u=shift?.use.find(u=>u.v===b.id);if(u&&u.m0==null&&b.h!=null){u.m0=b.h;u.was={h:b.h,at:b.at,rd:b.rd};saveShift()}} // 作業中なら、始動時の値もその車両のものにする
   home=m.id;if(!shift)mach=m;pinMe();saveMach();layout();return m;
 }
-function mineSheet(t,p){ // t:入ったもの　追加データを入れたあと、まだ担当車両がないときに選んでもらう。無線表があれば、先に人を選ぶ　p:車両が何台もある人
-  if(!p&&radio.some(r=>!catOf(r.g||''))){whoSheet({t});return}
+function mineSheet(t,{p,all,back}={}){ // t:入ったもの　追加データを入れたあと、まだ担当車両がないときに選んでもらう。無線表があれば、先に人を選ぶ　p:車両が何台もある人　all:人は決まっていて、車両だけを選ぶ　back:選んだあとに戻る所
+  if(!p&&!all&&crewed()){whoSheet({t,back});return}
   const L=carOrder().filter(m=>m.name&&(!p||carsOf(p).includes(m))),T=uniq(L.map(carTeam)).sort(byTeam),row=m=>`<li><button class="row" data-a="m" data-v="${m.id}"><span>${esc(m.name)}<small>${esc([whoIs(m).map(r=>r.name).join('、'),mLabel(m)!==m.name&&mLabel(m)].filter(Boolean).join('　'))}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`;
-  sheet('担当車両を選ぶ',`${p?`<p>${esc(p.name)}（無線 ${esc(p.no)}）の車両は、${L.length}台あります。</p><p><b>いつも乗る車両を押してください。</b></p>`:`${t?`<p>${esc(t)}が入りました。</p>`:''}<p><b>自分の担当車両を押してください。</b>無線番号と、日報の氏名も決まります。</p>`}${[...T,...L.some(m=>!carTeam(m))?['']:[]].map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list how">${L.filter(m=>carTeam(m)===g).map(row).join('')}</ul>`).join('')}<button class="link wide" data-a="no">あとで選ぶ</button>`,{});
-  act=(a,v)=>{closeSheet();if(a==='m'){const m=setHome(car(v)),w=whoIs(m)[0];toast(`${m.name}${w?`（${w.name}）`:''}を担当にしました`)}};
+  sheet('担当車両を選ぶ',`${p?`<p>${esc(p.name)}（無線 ${esc(p.no)}）の車両は、${L.length}台あります。</p><p><b>いつも乗る車両を押してください。</b></p>`:all?'<p><b>いつも乗る車両を押してください。</b>アワメーターと、オイルやグリスの時期が出ます。自分の無線番号は変わりません。</p>':`${t?`<p>${esc(t)}が入りました。</p>`:''}<p><b>自分の担当車両を押してください。</b>無線番号と、日報の氏名も決まります。</p>`}${[...T,...L.some(m=>!carTeam(m))?['']:[]].map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list how">${L.filter(m=>carTeam(m)===g).map(row).join('')}</ul>`).join('')}<button class="link wide" data-a="no">あとで選ぶ</button>`,{});
+  act=(a,v)=>{const m=a==='m'&&setHome(car(v)),w=m&&whoIs(m)[0];if(back)back();else closeSheet();if(m)toast(`${m.name}${w&&kin(w.name)===kin(me())?`（${w.name}）`:''}を担当にしました`)};
 }
 const bare=s=>norm(s).replace(/\s/g,''),teamCount=L=>{const n={};for(const r of L)n[r.g||'班なし']=(n[r.g||'班なし']||0)+1;return Object.entries(n).sort((a,b)=>byTeam(a[0],b[0])).map(e=>`${e[0]} ${e[1]}`).join('、')};
 function addMen(L){ // 同じ番号で同じ人なら書き足す。名字だけで登録してあった人も同じ人とみなす
@@ -2293,11 +2294,21 @@ const noteLi=n=>`<li>${n.on?`<em>${esc(n.on)}の日</em>`:''}${esc(n.t)}</li>`;
 function noteBox(k){const L=notesOf(k),box=(n,H)=>H.length?`<div class="notes"><span>${n}</span><ul>${H.join('')}</ul></div>`:'';return box('講習会で決まったこと',L.map(noteLi))+docs.map(d=>box(esc(d.n),d.s.flatMap(s=>s.l).filter(x=>x.c.includes(k)).map(x=>`<li>${x.b?`<b>${esc(x.b)}</b>`:''}${esc(x.t)}</li>`))).join('')}
 /* マニュアル。隊の中の資料なので、このアプリには入れず、追加データのファイルから読み込む */
 function docsSheet(){ // 一覧
-  sheet('マニュアル',docs.length||notes.length?`<p>配られた資料と、講習会で決まったことの要点です。</p><ul class="list how">${[...docs.map((d,i)=>['d'+i,d.n,d.u]),...(notes.length?[['n','講習会で決まったこと','コースごとの注意']]:[])].map(([k,n,u])=>`<li><button class="row" data-a="o" data-v="${k}"><span>${esc(n)}${u?`<small>${esc(u)}</small>`:''}</span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`).join('')}</ul>`:'<p>マニュアルは、隊でもらう「雪上車の追加データ」のファイルに入っています。まだ読み込んでいません。</p><button class="pri wide" data-a="dat">追加データを入れる</button>',{});
-  act=(a,v)=>{if(a==='dat')dataSheet();else if(v==='n')notesSheet(docsSheet);else docSheet(+v.slice(1))};
+  const some=docs.length||notes.length;
+  sheet('マニュアル',`${some?'<p>アプリの使い方と、配られた資料、講習会で決まったことの要点です。</p>':''}<ul class="list how">${[['u','アプリの使い方','はじめの設定、1日の流れ、困ったとき'],...docs.map((d,i)=>['d'+i,d.n,d.u]),...(notes.length?[['n','講習会で決まったこと','コースごとの注意']]:[])].map(([k,n,u])=>`<li><button class="row" data-a="o" data-v="${k}"><span>${esc(n)}${u?`<small>${esc(u)}</small>`:''}</span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`).join('')}</ul>${some?'':'<p>隊で配られた資料の要点と、講習会で決まったことは、「雪上車の追加データ」を入れると、ここに並びます。</p><button class="pri wide" data-a="dat">追加データを入れる</button>'}`,{});
+  act=(a,v)=>{if(a==='dat')dataSheet();else if(v==='u')howSheet(docsSheet);else if(v==='n')notesSheet(docsSheet);else docSheet(+v.slice(1))};
+}
+const manLi=x=>`<li class="${x.q?'say '+x.q:x.n||x.b?'':'dot'}">${x.n?`<i>${esc(x.n)}</i>`:''}<span>${x.b?`<b>${esc(x.b)}</b>`:''}${esc(x.t)}</span></li>`;
+/* アプリの使い方。中身は howto.js。追加データがなくても、圏外でも読める */
+const HOWGO={setup:()=>setupSheet(),plan:()=>scanSheet(),data:()=>dataSheet(),radio:()=>{tab='radio';menu()},mach:()=>{tab='mach';menu()},log:()=>{tab='log';menu()},set:()=>{tab='set';menu()},snow:()=>snow.L.length?openSnow():dataSheet(),demo:()=>{closeSheet();startDemo()}},
+  howOk=k=>!(framed&&/setup|demo|plan/.test(k)||shift&&/setup|demo|plan|snow/.test(k)||k==='plan'&&!canRead()); // 作業中に押すと困るものは出さない
+function howSheet(back,open=-1){ // back:戻る所　open:はじめから開いておく項目
+  const ic=k=>$(k)?.querySelector('svg')?.outerHTML||'',li=x=>x.i?`<li class="ic"><i>${x.n||''}</i><span><b>${ic(x.i)}${esc(x.b)}</b>${esc(x.t)}</span></li>`:manLi(x);
+  sheet('アプリの使い方',`<p>知りたい所を押すと開きます。圏外でも読めます。</p>${HOWTO.map((s,k)=>`<details class="more man1"${k===open?' open':''}><summary>${esc(s.h)}${s.u?`<small>${esc(s.u)}</small>`:''}</summary>${s.p?`<figure class="hpic"><img src="${s.p}" alt="${esc(s.h)}" width="520" height="1125" loading="lazy">${s.m.map(([n,x,y])=>`<b style="left:${x}%;top:${y}%">${n}</b>`).join('')}</figure>`:''}<ul class="man">${s.l.map(li).join('')}</ul>${(s.a||[]).filter(([k])=>howOk(k)).map(([k,t])=>`<button class="wide" data-a="go" data-v="${k}">${esc(t)}</button>`).join('')}</details>`).join('')}<button class="wide" data-a="back">${back===docsSheet?'マニュアルの一覧に戻る':'戻る'}</button>`,{});
+  act=(a,v)=>{if(a==='go')HOWGO[v]();else back()};
 }
 function docSheet(i){
-  const d=docs[i],few=d.s.length<6,li=x=>`<li class="${x.q?'say '+x.q:x.n||x.b?'':'dot'}">${x.n?`<i>${esc(x.n)}</i>`:''}<span>${x.b?`<b>${esc(x.b)}</b>`:''}${esc(x.t)}</span></li>`; // few:短い資料は、はじめから全部ひらいておく
+  const d=docs[i],few=d.s.length<6,li=manLi; // few:短い資料は、はじめから全部ひらいておく
   sheet(d.n,`${d.p?`<p>${esc(d.p)}</p>`:''}${d.s.map((s,k)=>few&&d.s.length<5||few&&s.l.length<4?`<h3>${esc(s.h)}</h3><ul class="man">${s.l.map(li).join('')}</ul>`:`<details class="more man1"${k?'':' open'}><summary>${esc(s.h)}<small>${s.g?`${esc(s.g)}ページ`:`${s.l.length}件`}</small></summary><ul class="man">${s.l.map(li).join('')}</ul></details>`).join('')}<p class="src">${d.f?`もとの資料　${esc(d.f)}<br>`:''}要点だけを短くまとめたものです。細かい所は、紙の資料で確かめてください。</p><button class="wide" data-a="back">マニュアルの一覧に戻る</button>`,{});
   act=()=>docsSheet();
 }
@@ -2344,11 +2355,13 @@ async function takePack(t){
   const A=[placed(P),P.notes.length&&`注意 ${P.notes.length}件`,P.days.length&&`予定 ${P.days.length}日`,P.docs.length&&`マニュアル ${P.docs.length}つ`].filter(Boolean),N=[...(S.length?[`積雪（${S.map(e=>sd(e.t)).reverse().join('、')}）`]:[]),...(R?.say||[])]; // N:新しく足した積雪と、一覧の分
   return{all:[...A,...N].join('、'),say:N.length?`追加データを読み込みました。${N.join('、')}を足しました`:`追加データを読み込みました（${A.join('、')}）`,undo:async()=>{R?.undo();({plus,notes,days,docs,zone}=was);set.zc=was.zc;Object.assign(snow,was.sn);for(const[k,b]of was.pic)await db.set('gpic-'+k,b);put()}};
 }
-function dropPack(){const was={plus,notes,days,docs};plus=null;notes=[];docs=[];days=days.filter(e=>e.u);const put=()=>{saveKV('plus',plus);saveKV('notes',notes);saveKV('days',days);saveKV('docs',docs);rezone();dayHud()};put();return()=>{({plus,notes,days,docs}=was);put()}}
+function dropPack(){const was={plus,notes,days,docs};plus=null;notes=[];docs=[];days=days.filter(e=>e.u);const put=()=>{saveKV('plus',plus);saveKV('notes',notes);saveKV('days',days);saveKV('docs',docs);rezone();dayHud();machHud()};put();return()=>{({plus,notes,days,docs}=was);put()}}
 function packed(r){ // 入れたことを知らせて、担当車両がまだなら、続けて選んでもらう
-  const ask=!car(home).name&&fleet.some(m=>m.name);if(ask)mineSheet(r.all);else redraw();toast(ask?'追加データを読み込みました':r.say,async()=>{await r.undo();if($('sheet').hidden)return;if(ask)closeSheet();else redraw()});
+  pinMe();const hi=!$('sheet').hidden&&$('shead').textContent===HELLO[0],back=hi?()=>setupSheet():null,R=meR(),V=R&&!car(home).name?carsOf(R):[];if(V.length===1)setHome(V[0]);
+  const ask=!car(home).name&&(crewed()?!R||V.length>1:fleet.some(m=>m.name))||crewed()&&!me();if(ask)mineSheet(V.length>1?'':r.all,{p:V.length>1?R:null,back});else if(hi)setupSheet();else redraw();machHud();
+  toast(ask||hi?'追加データを読み込みました':r.say,async()=>{await r.undo();if(!$('sheet').hidden){if(hi)setupSheet();else if(ask)closeSheet();else redraw()}machHud()});
 }
-const redraw=()=>{if($('sheet').hidden)return;const t=$('shead').textContent;if(t==='追加データ')dataSheet(true);else if(t==='マニュアル')docsSheet();else menu(true)};
+const redraw=()=>{if($('sheet').hidden)return;const t=$('shead').textContent;if(t==='追加データ')dataSheet(true);else if(t==='マニュアル')docsSheet();else if(t===HELLO[0])setupSheet(true);else menu(true)};
 const LNHOW=`<details class="more"><summary>走った線を渡す・もらう</summary><ol class="how"><li>渡す人は「記録」で日を選び、渡したいコースを押して「ファイルで渡す」を押します。</li><li>LINEなどで送るか、「“ファイル”に保存」を選びます。</li><li>もらった人は、届いたファイルを「“ファイル”に保存」してから、上のボタンで選びます。</li></ol></details>`;
 function dataSheet(keep){ // 隊でもらうファイルと、SnowSatのCSVを、まとめて入れる所
   const fld=(n,t,b)=>`<div class="fld"><span>${n}<small>${t}</small></span>${b}</div>`;
@@ -2424,12 +2437,39 @@ function keepRec(s){ // 直した日報は、まだ印刷していない扱い�
   if(live(s)){saveShift();return}unprint(s);
   if(s.man){manTime(s);if(!hist.includes(s))hist.push(s);hist.sort((a,b)=>b.start-a.start)}saveKV('hist',hist);
 }
+/* ---------- はじめの設定 ---------- */
+/* はじめて開いた人に、追加データ、自分の名前、担当車両を順に入れてもらう。記録か登録が1つでもある人には、ひとりでには出さない */
+const HELLO=['はじめの設定','ホーム画面に入れる'],inSaf=()=>navigator.standalone===false; // iPhoneのSafariで開いているところ。ホーム画面のアプリとは、記録の入れ物が別になる
+const used0=()=>!!(me()||set.no||hist.length||shift||radio.length||plus||docs.length||notes.length||days.length||snow.L.length||lines.length||tasks.length||pins.length||plans.length||Object.keys(areas).length||stands().length||fleet.some(m=>m.name||m.h!=null||m.g!=null||m.o!=null));
+function hello(){if(framed||set.hi||used0())return;if(inSaf())homeHow();else setupSheet()}
+function askHud(){ // はじめの画面の帯で、まだ入っていないものを知らせる
+  if(framed||shift||mach.g!=null||mach.o!=null)return null; // 整備の時期が出ているときは、隠さない
+  if(!me()&&!car(home).name)return['はじめの設定をする',plus?'自分の名前を選びます':'自分の名前と追加データ'];
+  return plus?null:['追加データを入れる','踏む範囲、注意、マニュアルが一度に入ります'];
+}
+function setupSheet(keep){
+  const H=car(home),n=me(),no=myNo(),V=fleet.filter(m=>m.name),K='<svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg>',ready=!!plus&&!!n,next=ready?3:!plus?0:1;
+  const step=(k,on,h,t,b,x='')=>`<li class="${on?'ok':k===next?'go':''}"><i>${on?K:k+1}</i><div><b>${h}</b><p>${t}</p></div>${b?`<button class="${!on&&k===next?'pri':''}" data-a="${b[0]}">${b[1]}</button>`:''}${x}</li>`;
+  sheet(HELLO[0],`<p class="${ready?'rdy':''}">${ready?'準備ができました。':'3つ決めると、すぐに使えます。あとからでも直せます。'}</p><ol class="fst">
+  ${step(0,!!plus,'追加データ',plus?`${md(plus.t)}に入れました。${[V.length>1&&`車両 ${V.length}台`,radio.length&&`無線番号 ${radio.length}件`].filter(Boolean).join('、')}`:'隊で配られたファイル「雪上車の追加データ」です。踏む範囲、注意、マニュアル、車両、無線番号が一度に入ります。',plus?null:['px','ファイルを選んで入れる'],plus?'':'<details class="more"><summary>ファイルが見つからないとき</summary><p>LINEで届いたファイルを押し、共有のボタンから「“ファイル”に保存」を選びます。そのあと、上のボタンで選びます。</p></details>')}
+  ${step(1,!!n,'自分の名前',n?`${esc(n)}${no?`　無線 ${esc(no)}`:''}`:crewed()?'一覧から自分を選びます。無線番号と担当車両も決まります。':'日報の氏名と、無線番号です。追加データを先に入れると、一覧から選べます。',['me',n?'変える':crewed()?'名前を選ぶ':'入力する'])}
+  ${step(2,!!H.name,'担当車両',H.name?`${esc(H.name)}${mLabel(H)&&mLabel(H)!==H.name?`　${esc(mLabel(H))}`:''}`:'アワメーターと、オイルやグリスの時期が出ます。決まった車両がない人は、あとで構いません。',['car',H.name?'変える':V.length?'選ぶ':'入力する'])}</ol>
+  ${ready?'<button class="pri wide" data-a="end">始める</button>':''}<button class="wide" data-a="how">アプリの使い方を見る</button>${ready?'':`<button class="link wide" data-a="end">${n?'追加データは、あとで入れる':'あとで設定する'}</button>`}${used0()?'':'<button class="link wide" data-a="old">前のiPhoneの控えを読み込む</button>'}`,{keep});
+  const back=()=>setupSheet();
+  act=a=>{if(a==='px'){$('xfile').value='';$('xfile').click()}if(a==='me')whoSheet({back});if(a==='car'){if(V.length>1||V.length&&!H.name)mineSheet('',{all:1,back});else carForm(H,back)}if(a==='how')howSheet(back,1);if(a==='old')unpackSheet();if(a==='end'){closeSheet();machHud();navigator.storage?.persist?.().catch(()=>{})}};
+}
+function homeHow(){ // Safariで開いた人に、先にホーム画面へ入れてもらう
+  const S=p=>`<svg viewBox="0 0 24 24">${p}</svg>`,L=[[S('<path d="M12 15V3.500M8 7l4-3.800L16 7M7.500 10H5.500v10.500h13V10h-2"/>'),'共有のボタンを押す','見当たらないときは、「…」の中にあります。'],[S('<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>'),'「ホーム画面に追加」を選ぶ','ないときは「その他」の中です。雪上車の絵が出てから「追加」を押します。'],['<img src="icon-180.png?v=14" alt="">','ホーム画面の「雪上車」から開く','名前と追加データは、開いたあとに入れます。']];
+  sheet(HELLO[1],`${/\bLine\//.test(navigator.userAgent)?'<p class="err">いまは、LINEの中で開いています。メニューから、Safariで開き直してください。</p>':''}<p>このアプリは、iPhoneのホーム画面に入れて使います。</p><ol class="fst">${L.map(([i,h,t])=>`<li><i class="pc">${i}</i><div><b>${h}</b><p>${t}</p></div></li>`).join('')}</ol><p><b>もう入れてある人は、ホーム画面の「雪上車」から開いてください。</b>記録はそちらにあり、Safariとは別です。</p><button class="link wide" data-a="stay">このままSafariで使う</button>`,{});
+  act=()=>setupSheet();
+}
 /* 自分の名前と無線番号。番号は人のものなので、乗る車両や担当車両が変わっても変わらない */
 function meR(){ // 無線表の中の自分。名前で探し、同じ名字の人が何人もいるときは、残してある番号の人
   const a=me(),k=kin(a),s=kin(sur(a)),L=radio.filter(r=>!catOf(r.g||''));if(!k)return null;
   const S=L.filter(r=>kin(r.name)===k),T=S.length?S:L.filter(r=>kin(sur(r.name))===k||kin(r.name)===s);return T.length<2?T[0]||null:T.find(r=>norm(r.no)===norm(set.no||''))||null;
 }
-const myNo=()=>meR()?.no||set.no||car(home).no||'';
+const myNo=()=>{const r=meR();if(r||set.no)return r?.no||set.no;const h=car(home);return h.no&&(!me()||!whoIs(h).length)?h.no:''}; // どちらも分からないときだけ、担当車両の番号。ほかの人の番号だと分かっているときは、出さない
+const crewed=()=>radio.some(r=>!catOf(r.g||'')); // 無線表に、雪上車の人がいる
 const whoText=()=>myNo()?`${myNo()}　${me()}`:'選ぶと、はじめの画面に出ます';
 function pinMe(){ // 自分が誰かを、担当車両とは別に残す。36版までは担当車両から決めていたので、はじめの1回は、配車表で選んだ自分の行と、日報にいちばん多い氏名を手がかりにする
   if(framed||shift?.demo)return;const was=`${set.me}/${set.no}`;
@@ -2441,12 +2481,12 @@ function pinMe(){ // 自分が誰かを、担当車両とは別に残す。36版
 }
 function whoSheet(o={}){ // 自分を選ぶ。o.t:追加データを入れたあと、はじめて選ぶときに出す文　o.back:選んだあとに戻る所
   const L=radio.map((r,i)=>({...r,i})).filter(r=>!catOf(r.g||'')),c=o.t?-1:radio.indexOf(meR()),row=r=>`<li><button class="row" role="radio" aria-checked="${r.i===c}" data-a="who" data-v="${r.i}"><span>${esc(r.name)}<br><small>${esc(['無線 '+r.no,carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'))}</small></span><i><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></i></button></li>`;
-  sheet('自分の名前を選ぶ',`${o.t?`<p>${esc(o.t)}が入りました。</p><p><b>自分の名前を押してください。</b>無線番号、日報の氏名、担当車両が決まります。</p>`:'<p>無線番号は、乗る車両が変わっても、このままです。日報の氏名にも、この名前が入ります。</p>'}${[...new Set(L.map(r=>r.g||''))].sort(byTeam).map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list pick">${L.filter(r=>(r.g||'')===g).map(row).join('')}</ul>`).join('')}${L.length?'<h3>一覧にないとき</h3>':''}<label for="wna">名前</label><input type="text" id="wna" maxlength="40" autocomplete="off" value="${c<0?esc(me()):''}"><label for="wno">無線番号</label><input type="text" id="wno" maxlength="16" autocomplete="off" value="${c<0?esc(myNo()):''}" placeholder="例：12"><p id="minfo"></p><button class="wide" data-a="ok">この名前と番号にする</button>${o.t?'<button class="link wide" data-a="no">あとで選ぶ</button>':''}`,{});
+  sheet(L.length?'自分の名前を選ぶ':'自分の名前を入れる',`${o.t?`<p>${o.back?'追加データ':esc(o.t)}が入りました。</p><p><b>自分の名前を押してください。</b>無線番号、日報の氏名、担当車両が決まります。</p>`:'<p>無線番号は、乗る車両が変わっても、このままです。日報の氏名にも、この名前が入ります。</p>'}${[...new Set(L.map(r=>r.g||''))].sort(byTeam).map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list pick">${L.filter(r=>(r.g||'')===g).map(row).join('')}</ul>`).join('')}${L.length?'<h3>一覧にないとき</h3>':''}<label for="wna">名前</label><input type="text" id="wna" maxlength="40" autocomplete="off" value="${c<0?esc(me()):''}"><label for="wno">無線番号</label><input type="text" id="wno" maxlength="16" autocomplete="off" value="${c<0?esc(myNo()):''}" placeholder="例：12"><p id="minfo"></p><button class="wide" data-a="ok">この名前と番号にする</button>${o.t?'<button class="link wide" data-a="no">あとで選ぶ</button>':''}`,{});
   act=(a,v)=>{
-    if(a==='no'){closeSheet();return}const r=a==='who'?radio[v]:{name:$('wna').value.trim(),no:$('wno').value.normalize('NFKC').trim()};if(!r.name||!r.no){sayTo('名前と無線番号を入れてください。');return}
-    set.me=r.name;set.no=r.no;if(set.row&&kin(sur(r.name))!==set.row.n)delete set.row;saveKV('set',set);
-    const V=car(home).name?[]:carsOf(r),m=V.length===1?setHome(V[0]):null;machHud();if(V.length>1){mineSheet('',r);return}
-    if(o.back)o.back();else closeSheet();toast(`${r.name}（無線 ${r.no}）にしました${m?`。担当は${m.name}です`:''}`)};
+    if(a==='no'){if(o.back)o.back();else closeSheet();return}const r=a==='who'?radio[v]:{name:$('wna').value.trim(),no:$('wno').value.normalize('NFKC').trim()};if(!r.name){sayTo('名前を入れてください。');return}
+    set.me=r.name;set.no=r.no;set.no=r.no||meR()?.no||'';if(set.row&&kin(sur(r.name))!==set.row.n)delete set.row;saveKV('set',set);
+    const V=car(home).name?[]:carsOf(r),m=V.length===1?setHome(V[0]):null;machHud();if(V.length>1){mineSheet('',{p:r,back:o.back});return}
+    if(o.back)o.back();else closeSheet();toast(`${r.name}${set.no?`（無線 ${set.no}）`:''}にしました${m?`。担当は${m.name}です`:''}`)};
 }
 const me=()=>set.me||whoIs({no:set.no||car(home).no})[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
 const carOf=c=>fleet.find(m=>m.id===c.v)||fleet.find(m=>m.name===c.name),perOf=(s,c)=>s.f?.per?.[c.v||c.name||'-']||{};
@@ -3039,11 +3079,11 @@ async function turnEW(){
   pinMe();buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
   if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
-  else{layout();whole();autoPlan();setTimeout(weighNew,4000)}
+  else{layout();whole();autoPlan();setTimeout(weighNew,4000);hello()}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller,reg=()=>sw?.register('sw.js').catch(()=>{});if(document.readyState==='complete')reg();else addEventListener('load',reg,{once:true}); // 圏外の用意は、画面とアイコンの絵が届いてから始める
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={me,myNo,openLine,openPast,ghosted,overlay,keepLines,only,runsOn,get lines(){return lines},readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,placeName,oddWords,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get wx(){return wx},set wx(v){wx=v},wxRead,wxGet,wxSheet,dataSheet,docsSheet,cutOff,WXU,get s(){return{set,cp,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,deep,snow,zone,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near,plus,notes,days,docs}},lookWord,takePack,usePlan,trod,skipped,nearly,looks,cname,nipGroups,pct,polyArea,readBackup,toScr,sense,cam3,addLists,setHome,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={me,myNo,used0,setupSheet,homeHow,howSheet,openLine,openPast,ghosted,overlay,keepLines,only,runsOn,get lines(){return lines},readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,placeName,oddWords,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get wx(){return wx},set wx(v){wx=v},wxRead,wxGet,wxSheet,dataSheet,docsSheet,cutOff,WXU,get s(){return{set,cp,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,deep,snow,zone,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near,plus,notes,days,docs}},lookWord,takePack,usePlan,trod,skipped,nearly,looks,cname,nipGroups,pct,polyArea,readBackup,toScr,sense,cam3,addLists,setHome,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }
