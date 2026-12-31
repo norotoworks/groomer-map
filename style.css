@@ -423,7 +423,7 @@ button:where(#slcd button:not(.row,.link,.chk,.sw,.seg *,.danger,.pri,.ask)),.bt
 [data-m=night] :is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar){--bg:#050301;--raise:#21160c;--high:#342312}
 button:where(:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) button:not(.row,.link,.seg *,.danger,.pri)){background:var(--bt);box-shadow:var(--be);border-radius:8px}:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) .pri{border-radius:8px;box-shadow:inset 0 0 0 1.4px rgba(255,196,186,.6),inset 0 0 14px rgba(255,120,104,.35)}
 :is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) :is(.chips,.trio,.two,.seg) [aria-pressed=true]{background:var(--sel);color:var(--onsel);box-shadow:var(--lit)}
-#nlist button{background:none;box-shadow:none;border-radius:0}:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) .seg{border-radius:9px;box-shadow:var(--be)}:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) .seg button{border-radius:7px}
+#nlist button,#zlist button{background:none;box-shadow:none;border-radius:0}:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) .seg{border-radius:9px;box-shadow:var(--be)}:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) .seg button{border-radius:7px}
 /* お知らせも、小さい液晶に出す */
 #toast{color:var(--li);filter:drop-shadow(0 6px 14px rgba(0,0,0,.55))}#sheet.tb:not([hidden])~#toast.low{bottom:calc(max(7px,var(--b) - 13px) + 84px)}#toast button{border-radius:8px;color:var(--te);background:var(--tb);box-shadow:var(--be)}
 

@@ -47,7 +47,7 @@ function await0(){
 let warned=false;function saveFailed(){if(!warned){warned=true;toast('記録を保存できませんでした。空き容量を確認してください')}}
 
 /* ---------- 状態 ---------- */
-let set={w:5,cw:30,warn:50,sound:true,auto:true,mode:'auto',lum:5,photo:false,stands:[],me:'',words:{},say:{},row:null,mh:2,ew:1,oil:1,zc:true,lk:true}; // oil:オイル交換の目安が、直したあとの時間になっている印　 lk:作業中は「設定」と「車両」に鍵をかける　zc:SnowSatの区切りの線を、コースの範囲にも使う　ew:カンダハーの東と西が、入れ替えたあとの名前になっている印　mh:雪面からiPhoneまでの高さ(m)　auto:始業のアイドルが終わったら圧雪を始める　mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名　words:配車表の場所の言葉 {言葉:[コース]}　say:配車表の略語の呼び名 {言葉:呼び名}　row:配車表の自分の行 {n:氏名,k:同じ氏名の何人目か}
+let set={w:5,cw:30,warn:50,sound:true,auto:true,mode:'auto',lum:5,photo:false,stands:[],me:'',no:'',words:{},say:{},row:null,mh:2,ew:1,oil:1,zc:true,lk:true}; // oil:オイル交換の目安が、直したあとの時間になっている印　 lk:作業中は「設定」と「車両」に鍵をかける　zc:SnowSatの区切りの線を、コースの範囲にも使う　ew:カンダハーの東と西が、入れ替えたあとの名前になっている印　mh:雪面からiPhoneまでの高さ(m)　auto:始業のアイドルが終わったら圧雪を始める　mode:昼夜の表示 auto/day/night　lum:夜の明るさ 1〜5　photo:背景を航空写真にする　stands:スタンド {n:名前,p:場所,ad:アドブルーもある}　me:日報に書く氏名　words:配車表の場所の言葉 {言葉:[コース]}　say:配車表の略語の呼び名 {言葉:呼び名}　row:配車表の自分の行 {n:氏名,k:同じ氏名の何人目か}
 let cp={};        // コースごとの設定 {元の名前:{name,w,skip}}
 let pins=[];      // 危険箇所
 let hist=[];      // 終えた作業の要約
@@ -516,8 +516,8 @@ function frame(){
   pylons();cliffs();
   // 名前
   const used=[],put=(t,x,y,f,col,must)=>{g.font=f;const w=g.measureText(t).width+8,h=18,b=[x-w/2,y-h/2,x+w/2,y+h/2];
-    if(!must&&(b[0]<4||b[2]>vw-4||used.some(o=>o[0]<b[2]&&o[2]>b[0]&&o[1]<b[3]&&o[3]>b[1])))return;used.push(b);
-    g.lineWidth=4;g.strokeStyle=K.halo;g.strokeText(t,x,y);g.fillStyle=col;g.fillText(t,x,y)};
+    if(!must&&(b[0]<4||b[2]>vw-4||used.some(o=>o[0]<b[2]&&o[2]>b[0]&&o[1]<b[3]&&o[3]>b[1])))return false;used.push(b);
+    g.lineWidth=4;g.strokeStyle=K.halo;g.strokeText(t,x,y);g.fillStyle=col;g.fillText(t,x,y);return true};
   g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';
   const F='-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif';
   if(edit)drawEdit();if(pick)drawPick();else if(shift?.rec&&!past&&!deep)drawRec();
@@ -527,9 +527,10 @@ function frame(){
   for(const p of PP){const q=toScr(p.x,p.y);used.push([q[0]-19,q[1]-46,q[0]+19,q[1]])}
   if(cam.s>=.3)for(const h of plus?.h||[]){const q=toScr(...h.m);if(q[1]>free[1]&&q[1]<free[3])put(h.t,q[0],q[1],`700 14px ${F}`,K.warn,true)}
   if(ghost&&!still()){const k=ghost.ch.find(k=>k.g!==0);if(k){const q=toScr(k.p[0],k.p[1]);if(q[1]>free[1]&&q[1]<free[3]){g.beginPath();g.arc(q[0],q[1],6,0,7);g.lineWidth=5;g.strokeStyle=K.halo;g.stroke();g.lineWidth=3;g.strokeStyle=K.ghost;g.stroke();if(cam.s>=.22)put('はじめ',q[0],q[1]-17,`700 13px ${F}`,K.ghost,true)}}}
-  if(deep)deepLabels(put,F);else for(const l of labels){if(l.c?follow&&!still()&&l.c.i===here||(l.c.road||l.c.way)&&cam.s<.3:cam.s<(l.pl?.4:l.spot?.26:.22))continue;const q=toScr(l.x,l.y);if(q[1]<free[1]||q[1]>free[3])continue;
+  const Z=past?.z?.T;if(Z?.size)zLabels(put,F);
+  if(deep)deepLabels(put,F);else for(const l of labels){if(l.c?Z?.has(l.c.key)||follow&&!still()&&l.c.i===here||(l.c.road||l.c.way)&&cam.s<.3:cam.s<(l.pl?.4:l.spot?.26:.22))continue;const q=toScr(l.x,l.y);if(q[1]<free[1]||q[1]>free[3])continue;
     if(l.spot){spotMark(l,q);used.push([q[0]-10,q[1]-10,q[0]+10,q[1]+10]);put(l.t,q[0],q[1]+19,`600 13px ${F}`,K.txt2);continue}
-    if(l.c){let t=cam.s<.16?sname(l.c):cname(l.c);const z=past?.z?.T?.get(l.c.key);put((!past&&cstat(l.c)===2?'✓ ':'')+t+(z?`　${cmt(r5(z.d))} cm`:''),q[0],q[1],`600 ${cam.s<.16||lax(l.c)&&cstat(l.c)===3?13:15}px ${F}`,!past&&lax(l.c)&&cstat(l.c)===3?K.txt2:K.txt,!!z);if(l.c.who&&cam.s>=.22)put(l.c.who,q[0],q[1]+18,`500 12px ${F}`,K.txt2)}
+    if(l.c){let t=cam.s<.16?sname(l.c):cname(l.c);put((!past&&cstat(l.c)===2?'✓ ':'')+t,q[0],q[1],`600 ${cam.s<.16||lax(l.c)&&cstat(l.c)===3?13:15}px ${F}`,!past&&lax(l.c)&&cstat(l.c)===3?K.txt2:K.txt);if(l.c.who&&cam.s>=.22)put(l.c.who,q[0],q[1]+18,`500 12px ${F}`,K.txt2)}
     else{put(l.t,q[0],q[1],`${l.pl?600:500} 13px ${F}`,l.pl?K.txt:K.txt2);if(l.lift&&cam.s>=1)put('支柱の位置は目安',q[0],q[1]+16,`500 11px ${F}`,K.txt2)}}
   const V=past?!past.z&&past.at&&{...past.at,car:pastCar()}:veh&&shift?{x:veh.dx,y:veh.dy,h:veh.dh,on:groom,acc:gps?.acc,ok:gps&&(shift.demo||Date.now()-gps.t<10000)}:null;
   if(V)drawVeh(V,true);
@@ -735,8 +736,8 @@ function mstat(k,m=mach){ // 整備までの残り。lv 0:まだ 1:もうすぐ 
 const dues=(lv,m=mach)=>Object.keys(MK).map(k=>({k,...mstat(k,m)})).filter(d=>d.lv>=lv);
 let sh=0;
 function machHud(){
-  const h=est();
-$('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.id===home?'担当車両':'担当外'}</span><b>${esc(mach.name)}</b>${h==null?'':`<p><u>稼働時間${old()?`<small class="old">${sd(readAt(mach))}の値</small>`:''}</u><em>${h1(h)}<small>h</small></em></p>`}${mach.no?`<p><u>無線</u><strong>${esc(mach.no)}</strong></p>`:''}<i>車両を変える</i>`:'<span>車両</span><b>未登録</b><i>番号を登録する</i>';
+  const h=est(),no=myNo(),mine1=no?`<p><u>自分の無線</u><strong>${esc(no)}</strong></p>`:''; // 番号は人のもの。乗る車両を変えても同じ
+$('scar').innerHTML=mach.name?`<span class="${mach.id===home?'':'off'}">${mach.id===home?'担当車両':'担当外'}</span><b>${esc(mach.name)}</b>${h==null?'':`<p><u>稼働時間${old()?`<small class="old">${sd(readAt(mach))}の値</small>`:''}</u><em>${h1(h)}<small>h</small></em></p>`}${mine1}<i>車両を変える</i>`:`<span>車両</span><b>未登録</b>${mine1}<i>${fleet.some(m=>m.name)?'車両を選ぶ':'番号を登録する'}</i>`;
   $('smach').innerHTML=mach.g==null&&mach.o==null?'<span>アワメーターと前回の整備を入れると、グリスアップとオイル交換の時期を知らせます</span>'
     :Object.keys(MK).map(k=>{const s=mstat(k),[a,b]=(s?s.t:mach[k]==null?'前回が未登録':'–').split('（');return`<span class="lcd lv${s?.lv||0}"><span>${MK[k]}</span><b>${a.replace(/[\d,.]+/,'<em>$&</em>')}${b?`<small>（${b}</small>`:''}</b></span>`}).join('');
   planHud();const H=$('start').offsetHeight;if(H&&H!==sh){sh=H;resize()}
@@ -998,7 +999,7 @@ function specList(m){
 }
 
 /* 乗る車両を選ぶ */
-const noText=m=>m.no?`無線 ${esc(m.no)}${whoIs(m).length?'　'+esc(whoIs(m).map(r=>r.name).join('、')):''}`:'';
+const noText=m=>{const w=whoIs(m).map(r=>r.name).join('、');return!m.no?'':w?`担当 ${esc(w)}（無線 ${esc(m.no)}）`:`担当の人の無線 ${esc(m.no)}`}; // その車両を、いつも担当している人
 function carSheet(){
   if(fleet.length===1&&!mach.name){carForm(mach);return}
   sheet('乗る車両',`${running()?`<p>選ぶと、${hm(eng().on)} の始動からの記録が、その車両のものになります。</p>`:''}<ul class="list pick">${carOrder().map(m=>{const D=dues(1,m);
@@ -1029,7 +1030,7 @@ function leaveCar(to){ // 乗り換える前に、降りる車両のアワメー
 function carForm(m,back){ // m:直す車両　なし:新しい車両　back:一覧から開いたとき、登録のあとに戻る所
   const live=!!m&&legs(m.id).length>0; // 今日乗っている車両のアワメーターは、アイドルの画面と「車両」から直す
   sheet(m?.name?'車両の登録を直す':m?'車両を登録':'車両を追加',`<label for="cno">車両番号</label><input type="text" id="cno" class="big" maxlength="20" autocomplete="off" value="${esc(m?.name||'')}" placeholder="例：5号車"><p>数字だけ入れると「5号車」のように登録します。</p>
-  <label for="crn">無線番号</label><input type="text" id="crn" maxlength="16" autocomplete="off" value="${esc(m?.no||'')}" placeholder="例：12">
+  <label for="crn">いつも担当している人の無線番号</label><input type="text" id="crn" maxlength="16" autocomplete="off" value="${esc(m?.no||'')}" placeholder="例：12">
   <label for="cmo">機種</label><select id="cmo"><option value="">選ばない</option>${Object.entries(MK2).map(([k,[,n]])=>`<optgroup label="${n}">${GR.filter(q=>q.mk===k).map(q=>`<option value="${q.id}"${q.id===m?.mo?' selected':''}>${q.n}${q.kw||q.pt?`　${q.s}`:''}</option>`).join('')}</optgroup>`).join('')}</select>
   <div class="fld" id="cww"><span>ウインチ付き</span><button class="sw" role="switch" data-a="ww" aria-checked="${!!m?.ww}" aria-label="ウインチ付き"></button></div>${live?'':numIn('mv','アワメーター','','h')+`<p>${m?.h!=null?`いまの登録は ${sd(readAt(m))} の ${h1(m.h)} h です。変えないときは、空のままにします。`:'あとでも入れられます。'}</p>`}<p id="minfo"></p><button class="pri wide" data-a="ok">${m?'登録する':'追加して、この車両に乗る'}</button>${m?.name?'':'<button class="link wide" data-a="paste">車両リストをまとめて貼り付ける</button>'}`,{});
   let ww=!!m?.ww,sure=null;const see=()=>{$('cww').hidden=!grOf($('cmo').value)?.w};see();$('cmo').onchange=see;
@@ -1038,12 +1039,12 @@ function carForm(m,back){ // m:直す車両　なし:新しい車両　back:一�
     if(!n){sayTo('車両番号を入れてください。');return}if(fleet.some(x=>x!==m&&x.name===n)){sayTo(`${n}はもう登録されています。`);return}
     if(ms&&h==null){sayTo('アワメーターは数字で入れてください。例：3482.5');return}
     if(m){if(h!=null&&m.h!=null&&h<m.h-.05&&sure!==ms){sure=ms;sayTo(`前の記録 ${h1(m.h)} h より小さい値です。合っていれば、もう一度押してください。`);return}
-      m.name=n;m.no=no;setModel(m,mo,ww);if(h!=null){m.h=h;m.at=m.rd=t}saveMach();layout();if(back)back(true);else closeSheet();toast(`${n}を登録しました`);return}
+      const mineNo=m.id===home&&(!set.no||norm(set.no)===norm(m.no||''));m.name=n;m.no=no;if(mineNo&&!meR()&&no){set.no=no;saveKV('set',set)}setModel(m,mo,ww);if(h!=null){m.h=h;m.at=m.rd=t}saveMach();layout();if(back)back(true);else closeSheet();toast(`${n}を登録しました`);return}
     const{ge,o1,o2,idle}=mach,x={...MACH,id:'v'+Date.now(),name:n,no,h,at:t,rd:h==null?null:t,ge,o1,o2,idle,log:[]};setModel(x,mo,ww);fleet.push(x);saveMach();pickCar(x)};
 }
 function machTab(keep){
   const h=est(),k=parked(),st=(a,v,u)=>stepper(a,v,u),L=mach.log.slice(0,6),F=shift?fuelOf(mach.id):[];
-  sheet('車両とエンジン',`${lockBar()}<div class="fld"><span>${esc(cn(mach))}${mach.id===home?'<em class="tag">担当</em>':''}<small>${fleet.length>1?`登録 ${fleet.length} 台`:'他の車両に乗る日は、ここで変えます'}</small></span><button data-a="car">${mach.name?'車両を変える':'番号を登録'}</button></div>${fleet.length>1?'<button class="wide" data-a="all">全車両のアワメーターと無線番号</button>':''}<div class="fld"><span>機種<small>${mLabel(mach)?esc(mLabel(mach))+(mach.yr?`　${mach.yr}年式`:''):'選ぶと、諸元が見られて地図の絵も変わります'}</small></span><button data-a="spec">${modelOf(mach)?'諸元を見る':'選ぶ'}</button></div>${mach.name?`<div class="fld"><span>無線番号<small>${mach.no?noText(mach).slice(3):'未登録'}</small></span><button data-a="no">${mach.no?'直す':'登録'}</button></div>`:''}${shift?`<div class="fld"><span>エンジン<small>${running()?`${hm(eng().on)} 始動　今日の稼働 ${span(runMs(legs(mach.id)))}`:`${hm(eng().off)} 停止`}</small></span>${running()?'<button data-a="off">止める</button>':'<button data-a="on">始動する</button>'}</div><div class="fld"><span>給油<small>${F.length?F.map(f=>`${hm(f.t)} ${f.p?esc(f.p)+' ':''}${fText(f)}`).join('、'):'今日の記録はありません'}</small></span><button data-a="fuel">記録</button></div>`:''}
+  sheet('車両とエンジン',`${lockBar()}<div class="fld"><span>${esc(cn(mach))}${mach.id===home?'<em class="tag">担当</em>':''}<small>${fleet.length>1?`登録 ${fleet.length} 台`:'他の車両に乗る日は、ここで変えます'}</small></span><button data-a="car">${mach.name?'車両を変える':'番号を登録'}</button></div>${fleet.length>1?'<button class="wide" data-a="all">全車両のアワメーターと無線番号</button>':''}<div class="fld"><span>機種<small>${mLabel(mach)?esc(mLabel(mach))+(mach.yr?`　${mach.yr}年式`:''):'選ぶと、諸元が見られて地図の絵も変わります'}</small></span><button data-a="spec">${modelOf(mach)?'諸元を見る':'選ぶ'}</button></div>${mach.name?`<div class="fld"><span>この車両の担当<small>${mach.no?noText(mach).replace(/^担当(の人の)?/,'').trim():'未登録'}</small></span><button data-a="no">${mach.no?'直す':'登録'}</button></div>`:''}${shift?`<div class="fld"><span>エンジン<small>${running()?`${hm(eng().on)} 始動　今日の稼働 ${span(runMs(legs(mach.id)))}`:`${hm(eng().off)} 停止`}</small></span>${running()?'<button data-a="off">止める</button>':'<button data-a="on">始動する</button>'}</div><div class="fld"><span>給油<small>${F.length?F.map(f=>`${hm(f.t)} ${f.p?esc(f.p)+' ':''}${fText(f)}`).join('、'):'今日の記録はありません'}</small></span><button data-a="fuel">記録</button></div>`:''}
   <div class="fld"><span>アワメーター<small>${h==null?'未登録':old()?hText(mach):`${h1(h)} h${shift&&running()?'（推定）':''}`}</small></span><button data-a="h">${h==null?'登録':'直す'}</button></div>
   ${Object.keys(MK).map(k=>{const s=mstat(k);return`<div class="fld mt"><span>${MK[k]}<small>${mach[k]==null?'前回の値を入れると、時期を知らせます':`前回 ${h1(mach[k])} h${s?`　<b class="lv${s.lv}">${s.t}</b>`:''}`}</small></span><button data-a="${k}">${mach[k]==null?'前回を登録':'した'}</button>${s?`<i class="mb lv${s.lv}"><b style="width:${clamp(s.p*100,0,100)}%"></b></i>`:''}</div>`}).join('')}
   <h3>知らせる間隔</h3><div class="fld"><span>グリスアップ</span>${st('ge',mach.ge,'h')}</div><div class="fld"><span>オイル交換（時期）</span>${st('o1',mach.o1,'h')}</div><div class="fld"><span>オイル交換（上限）</span>${st('o2',mach.o2,'h')}</div><p>時期の ${SOON} h 前から予告します。</p>
@@ -1053,7 +1054,7 @@ function machTab(keep){
   let sure=false,sure2=false;
   act=(a,v,b)=>{
     if(a==='h'||a==='g'||a==='o'){meterForm(a);return}if(a==='fuel'){fuelSheet();return}if(a==='car'){carSheet();return}if(a==='all'){fg=null;fleetView();return}if(a==='paste'){pasteSheet();return}if(a==='no'){carForm(mach);return}if(a==='spec'){modelOf(mach)?specSheet(mach):specList(mach);return}
-    if(a==='home'){home=mach.id;toast(`${cn(mach)}を担当車両にしました`)}
+    if(a==='home'){pinMe();home=mach.id;toast(`${cn(mach)}を担当車両にしました${myNo()?`。自分の無線は ${myNo()} のままです`:''}`)}
     if(a==='rm'){if(!sure2){sure2=true;b.textContent='もう一度押すと消えます';return}fleet=fleet.filter(m=>m!==mach);mach=car(home)}
     if(a==='on'){closeSheet();engineOn();return}
     if(a==='off'){if(!sure){sure=true;b.textContent='もう一度押す';return}closeSheet();engineOff();return}
@@ -1610,11 +1611,12 @@ function addLists(L){
 function setHome(m){ // 担当車両を決める。番号を入れずに始めた記録があれば、その車両のものにする
   const b=fleet.find(x=>!x.name);if(b&&b!==m){const keep=b.h!=null&&(m.h==null||readAt(b)>readAt(m))?{h:b.h,at:b.at,rd:b.rd}:{};Object.assign(b,{...m,...keep,id:b.id,log:[...b.log,...m.log]});fleet=fleet.filter(x=>x!==m);if(mach===m)mach=b;m=b;
     const u=shift?.use.find(u=>u.v===b.id);if(u&&u.m0==null&&b.h!=null){u.m0=b.h;u.was={h:b.h,at:b.at,rd:b.rd};saveShift()}} // 作業中なら、始動時の値もその車両のものにする
-  home=m.id;if(!shift)mach=m;saveMach();layout();return m;
+  home=m.id;if(!shift)mach=m;pinMe();saveMach();layout();return m;
 }
-function mineSheet(t){ // t:入ったもの　追加データを入れたあと、まだ担当車両がないときに選んでもらう。無線番号と、日報の氏名も決まる
-  const L=carOrder().filter(m=>m.name),T=uniq(L.map(carTeam)).sort(byTeam),row=m=>`<li><button class="row" data-a="m" data-v="${m.id}"><span>${esc(m.name)}<small>${esc([whoIs(m).map(r=>r.name).join('、'),mLabel(m)!==m.name&&mLabel(m)].filter(Boolean).join('　'))}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`;
-  sheet('担当車両を選ぶ',`${t?`<p>${esc(t)}が入りました。</p>`:''}<p><b>自分の担当車両を押してください。</b>無線番号と、日報の氏名も決まります。</p>${[...T,...L.some(m=>!carTeam(m))?['']:[]].map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list how">${L.filter(m=>carTeam(m)===g).map(row).join('')}</ul>`).join('')}<button class="link wide" data-a="no">あとで選ぶ</button>`,{});
+function mineSheet(t,p){ // t:入ったもの　追加データを入れたあと、まだ担当車両がないときに選んでもらう。無線表があれば、先に人を選ぶ　p:車両が何台もある人
+  if(!p&&radio.some(r=>!catOf(r.g||''))){whoSheet({t});return}
+  const L=carOrder().filter(m=>m.name&&(!p||carsOf(p).includes(m))),T=uniq(L.map(carTeam)).sort(byTeam),row=m=>`<li><button class="row" data-a="m" data-v="${m.id}"><span>${esc(m.name)}<small>${esc([whoIs(m).map(r=>r.name).join('、'),mLabel(m)!==m.name&&mLabel(m)].filter(Boolean).join('　'))}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></li>`;
+  sheet('担当車両を選ぶ',`${p?`<p>${esc(p.name)}（無線 ${esc(p.no)}）の車両は、${L.length}台あります。</p><p><b>いつも乗る車両を押してください。</b></p>`:`${t?`<p>${esc(t)}が入りました。</p>`:''}<p><b>自分の担当車両を押してください。</b>無線番号と、日報の氏名も決まります。</p>`}${[...T,...L.some(m=>!carTeam(m))?['']:[]].map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list how">${L.filter(m=>carTeam(m)===g).map(row).join('')}</ul>`).join('')}<button class="link wide" data-a="no">あとで選ぶ</button>`,{});
   act=(a,v)=>{closeSheet();if(a==='m'){const m=setHome(car(v)),w=whoIs(m)[0];toast(`${m.name}${w?`（${w.name}）`:''}を担当にしました`)}};
 }
 const bare=s=>norm(s).replace(/\s/g,''),teamCount=L=>{const n={};for(const r of L)n[r.g||'班なし']=(n[r.g||'班なし']||0)+1;return Object.entries(n).sort((a,b)=>byTeam(a[0],b[0])).map(e=>`${e[0]} ${e[1]}`).join('、')};
@@ -1656,7 +1658,7 @@ function pasteSheet(){ // 無線番号だけの一覧、車両リスト、スタ
     if(a==='join'){join=!join;b.setAttribute('aria-checked',join);return}
     if(st){const was=stands(),keep=L=>{set.stands=L;saveKV('set',set);standSheet()};keep(st);toast(`スタンド ${st.length}か所を登録しました`,()=>keep(was));return}
     const was=JSON.stringify({fleet,radio}),h0=home,c0=mach.id,use=JSON.stringify(shift?.use||null),undo=()=>{const o=JSON.parse(was);if(shift&&use!=='null')shift.use=JSON.parse(use);setFleet({list:o.fleet,home:h0,cur:c0});radio=o.radio;done();if(!$('sheet').hidden&&!$('tabs').hidden)menu(true)};
-    const done=()=>{if(shift)saveShift();saveKV('radio',radio);saveMach();layout();dirty=true};
+    const done=()=>{if(shift)saveShift();saveKV('radio',radio);if(car(home).name)pinMe();saveMach();layout();dirty=true};
     if(d?.cars.length){const mine=$('rcar').value;if(!mine){say('担当車両を選んでください。',true);$('rcar').focus();return}
       const K=addCars(d,mine,join&&!$('rjoin').hidden);addMen(d.men);done();rg=0;fg=null;tab='mach';menu();toast(`車両 ${d.cars.length}台と無線番号 ${d.men.length}件を登録しました${K.length?`。${K.slice(0,2).join('と')}${K.length>2?`など ${K.length}台`:''}のアワメーターは、あとから入れた値を残しました`:''}`,undo);return}
     const L=d?d.men:parseRadio($('rpa').value);if(!L.length){say('読み取れる行がありません。番号と名前の間を空けてください。',true);return}
@@ -2132,6 +2134,11 @@ function zHud(){
 }
 $('zlist').onclick=e=>{const b=e.target.closest('[data-k]');if(b)zFit(C[b.dataset.k])};
 $('pz').onclick=()=>openZ(past.c);$('zclose').onclick=()=>{past.z=null;layout();pastHud();const b=[1e9,1e9,-1e9,-1e9];for(const k of past.all){grow(b,k.bb[0],k.bb[1]);grow(b,k.bb[2],k.bb[3])}fit([b[0]-20,b[1]-20,b[2]+20,b[3]+20],30)};
+function zLabels(put,F){ // 比べた所の名前と差を、はっきりした所から順に、重ならない高さを探して出す
+  const B=besides(),f=`600 ${cam.s<.16?13:15}px ${F}`;g.font=f;
+  for(const q of[...past.z.T.values()].sort((a,b)=>Math.abs(b.d)/b.e-Math.abs(a.d)/a.e)){const l=labels.find(l=>l.c===q.c);if(!l)continue;const[x,y0]=toScr(l.x,l.y),t=`${cam.s<.3?cut(cname0(q.c)):cname(q.c)}　${cmt(r5(q.d))} cm`,h=g.measureText(t).width/2+8;
+    for(const d of[0,-20,20,-40,40]){const y=y0+d,X=beside(x,y,h,B);if(X==null||y<free[1]+8||y>free[3]-8)continue;if(put(t,X,y,f,Math.abs(q.d)<q.e?K.txt2:K.txt))break}}
+}
 function drawZ(c){ // 升目を1画素にした絵を作り、引き伸ばして描く。なめらかにつながり、継ぎ目も出ない。はっきりしないコースは薄くする
   const z=past.z,m=z.R.m,S=HT.CELL;if(!m.length)return;
   if(z.p!==K){const b=[1e9,1e9,-1e9,-1e9];for(let i=0;i<m.length;i+=4)grow(b,m[i],m[i+1]);const A=z.R.C.map(([,d,e])=>d==null?0:Math.abs(d)<e?.6:1),w=Math.round((b[2]-b[0])/S)+3,h=Math.round((b[3]-b[1])/S)+3,cv=document.createElement('canvas'),x=cv.getContext('2d');cv.width=w;cv.height=h;
@@ -2215,10 +2222,11 @@ function drawZones(c,u){ // 区切りの線の形を塗る。細い所も見え�
     f(q.col);if(!q.ok)f(hatch(u));if(!sel&&!g)s(P,1.5,K.halo)
   }
 }
+const besides=()=>['tools','photo','light'].map(i=>$(i).getBoundingClientRect()).filter(r=>r.width),beside=(x,y,h,B)=>{const R=Math.min(vw,...B.filter(r=>r.top<y+12&&r.bottom>y-12).map(r=>r.left));return x>0&&x<R+h?Math.max(h,Math.min(x,R-h)):null}; // 地図の字の横の位置。右のボタンに隠れないように、左へ寄せる
 function deepLabels(put,F){ // 選んだコース、確かな所、目安の所の順に、重ならないように名前と値を出す。目安には「？」を付ける
-  const L=[...C.map(k=>[k.key,cname0(k),k.mid,deepAt(k)]),...deep.Z.map(e=>[e.id,slope(e.q.n,e.c,e.z),e.z.m,deepOf(e.q)])].filter(e=>e[3]).sort((a,b)=>(b[0]===deep.sel)-(a[0]===deep.sel)||b[3].ok-a[3].ok),B=['tools','photo','light'].map(i=>$(i).getBoundingClientRect()).filter(r=>r.width),f=`600 ${cam.s<.16?13:15}px ${F}`;g.font=f;
-  for(const[id,n,p,q]of L){const[x,y]=toScr(p[0],p[1]),t=`${cam.s<.3?cut(n):n}　${deep.m==='d'?cmOf(q.v):cmd(q.v)}${q.ok?'':'？'}`,h=g.measureText(t).width/2+6,R=Math.min(vw,...B.filter(r=>r.top<y+12&&r.bottom>y-12).map(r=>r.left)); // 右のボタンに隠れないように、左へ寄せる
-    if(x>0&&x<R+h&&y>free[1]+8&&y<free[3]-8)put(t,Math.max(h,Math.min(x,R-h)),y,f,q.ok?K.txt:K.txt2,id===deep.sel)}
+  const L=[...C.map(k=>[k.key,cname0(k),k.mid,deepAt(k)]),...deep.Z.map(e=>[e.id,slope(e.q.n,e.c,e.z),e.z.m,deepOf(e.q)])].filter(e=>e[3]).sort((a,b)=>(b[0]===deep.sel)-(a[0]===deep.sel)||b[3].ok-a[3].ok),B=besides(),f=`600 ${cam.s<.16?13:15}px ${F}`;g.font=f;
+  for(const[id,n,p,q]of L){const[x,y]=toScr(p[0],p[1]),t=`${cam.s<.3?cut(n):n}　${deep.m==='d'?cmOf(q.v):cmd(q.v)}${q.ok?'':'？'}`,h=g.measureText(t).width/2+8,X=beside(x,y,h,B);
+    if(X!=null&&y>free[1]+8&&y<free[3]-8)put(t,X,y,f,q.ok?K.txt:K.txt2,id===deep.sel)}
 }
 /* CSVの読み込み */
 const SNHOW=`<details class="more"><summary>SnowSatから保存する手順</summary><ol class="how"><li>SnowSatの「サマリー」で、「Zを開く」を押す</li><li>「テーブル」を押す</li><li>表の上に4つ並ぶボタンの、右端（矢印の付いたもの）を押す</li><li>「“ファイル”に保存」を選ぶ。見えないときは、下の段を広げる</li><li>このアプリに戻り、保存したファイルを選ぶ</li></ol></details>`;
@@ -2416,7 +2424,31 @@ function keepRec(s){ // 直した日報は、まだ印刷していない扱い�
   if(live(s)){saveShift();return}unprint(s);
   if(s.man){manTime(s);if(!hist.includes(s))hist.push(s);hist.sort((a,b)=>b.start-a.start)}saveKV('hist',hist);
 }
-const me=()=>set.me||whoIs(car(home))[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
+/* 自分の名前と無線番号。番号は人のものなので、乗る車両や担当車両が変わっても変わらない */
+function meR(){ // 無線表の中の自分。名前で探し、同じ名字の人が何人もいるときは、残してある番号の人
+  const a=me(),k=kin(a),s=kin(sur(a)),L=radio.filter(r=>!catOf(r.g||''));if(!k)return null;
+  const S=L.filter(r=>kin(r.name)===k),T=S.length?S:L.filter(r=>kin(sur(r.name))===k||kin(r.name)===s);return T.length<2?T[0]||null:T.find(r=>norm(r.no)===norm(set.no||''))||null;
+}
+const myNo=()=>meR()?.no||set.no||car(home).no||'';
+const whoText=()=>myNo()?`${myNo()}　${me()}`:'選ぶと、はじめの画面に出ます';
+function pinMe(){ // 自分が誰かを、担当車両とは別に残す。36版までは担当車両から決めていたので、はじめの1回は、配車表で選んだ自分の行と、日報にいちばん多い氏名を手がかりにする
+  if(framed||shift?.demo)return;const was=`${set.me}/${set.no}`;
+  if(!set.me){
+    const N=hist.filter(h=>!h.demo&&h.f?.name).map(h=>h.f.name),n=x=>N.filter(y=>y===x).length,L=uniq([...uniq(N).sort((a,b)=>n(b)-n(a)),me()]),k=set.row?.n,P=k?radio.filter(r=>!catOf(r.g||'')&&kin(sur(r.name))===k):[];
+    set.me=(k&&L.find(x=>kin(sur(x))===k))||(P.length===1?P[0].name:'')||L[0]||'';
+  }
+  set.no=myNo();if(was!==`${set.me}/${set.no}`)saveKV('set',set);
+}
+function whoSheet(o={}){ // 自分を選ぶ。o.t:追加データを入れたあと、はじめて選ぶときに出す文　o.back:選んだあとに戻る所
+  const L=radio.map((r,i)=>({...r,i})).filter(r=>!catOf(r.g||'')),c=o.t?-1:radio.indexOf(meR()),row=r=>`<li><button class="row" role="radio" aria-checked="${r.i===c}" data-a="who" data-v="${r.i}"><span>${esc(r.name)}<br><small>${esc(['無線 '+r.no,carsOf(r).map(m=>m.name).join('、')].filter(Boolean).join('　'))}</small></span><i><svg viewBox="0 0 24 24"><path d="M5 13l5 5 9-11"/></svg></i></button></li>`;
+  sheet('自分の名前を選ぶ',`${o.t?`<p>${esc(o.t)}が入りました。</p><p><b>自分の名前を押してください。</b>無線番号、日報の氏名、担当車両が決まります。</p>`:'<p>無線番号は、乗る車両が変わっても、このままです。日報の氏名にも、この名前が入ります。</p>'}${[...new Set(L.map(r=>r.g||''))].sort(byTeam).map(g=>`<h3>${esc(g||'班の登録なし')}</h3><ul class="list pick">${L.filter(r=>(r.g||'')===g).map(row).join('')}</ul>`).join('')}${L.length?'<h3>一覧にないとき</h3>':''}<label for="wna">名前</label><input type="text" id="wna" maxlength="40" autocomplete="off" value="${c<0?esc(me()):''}"><label for="wno">無線番号</label><input type="text" id="wno" maxlength="16" autocomplete="off" value="${c<0?esc(myNo()):''}" placeholder="例：12"><p id="minfo"></p><button class="wide" data-a="ok">この名前と番号にする</button>${o.t?'<button class="link wide" data-a="no">あとで選ぶ</button>':''}`,{});
+  act=(a,v)=>{
+    if(a==='no'){closeSheet();return}const r=a==='who'?radio[v]:{name:$('wna').value.trim(),no:$('wno').value.normalize('NFKC').trim()};if(!r.name||!r.no){sayTo('名前と無線番号を入れてください。');return}
+    set.me=r.name;set.no=r.no;if(set.row&&kin(sur(r.name))!==set.row.n)delete set.row;saveKV('set',set);
+    const V=car(home).name?[]:carsOf(r),m=V.length===1?setHome(V[0]):null;machHud();if(V.length>1){mineSheet('',r);return}
+    if(o.back)o.back();else closeSheet();toast(`${r.name}（無線 ${r.no}）にしました${m?`。担当は${m.name}です`:''}`)};
+}
+const me=()=>set.me||whoIs({no:set.no||car(home).no})[0]?.name||'',noz=t=>(t||'').replace(/^0(?=\d)/,''),uniq=A=>[...new Set(A.filter(Boolean))];
 const carOf=c=>fleet.find(m=>m.id===c.v)||fleet.find(m=>m.name===c.name),perOf=(s,c)=>s.f?.per?.[c.v||c.name||'-']||{};
 const sideOf=m=>({sm31:'SM',cal:'キャリバー'})[m?.mo]||''; // 圧雪車ではない車両
 const kindOf=m=>{if(m?.fk!=null)return m.fk;const t=norm(m?.mn||''),k=sideOf(m)?'':modelOf(m||{})?.mk;return/プリ|prin|leit/.test(t)?'プリ':k==='pb'||/^(pb|ピステン)/.test(t)?'PB':k==='oh'||/^(df|大原)/.test(t)?'大':''};
@@ -2604,7 +2636,8 @@ function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは
   ${s.man&&hist.includes(s)&&T.filter(x=>x.c.name===c.name).length<2?'<button class="wide" data-a="twice">同じ日の2回目の出動を足す</button>':''}
   <div class="two stick"><button data-a="home">${backTo()}</button><button class="pri" data-a="view">用紙で見る</button></div>`,{keep});if(s.man)manBind(s,c,again);
   const on=(id,fn)=>{const e=$(id);if(e)e.oninput=()=>{fn(e.value);save()}},own=()=>P.work??=structuredClone(W),chk=k=>(P.chk??={})[k]??={},forCar=(k,v)=>{if(m&&!s.demo){m[k]=v;saveFleet()}};
-  on('nwo',v=>{f.wo=v.trim()});on('nin',v=>{f.in=v;$('nai')?.remove()});on('nout',v=>{f.out=v});on('nna',v=>{f.name=v.trim();if(!s.demo){set.me=f.name;saveKV('set',set)}});on('npr',v=>{P.pre=v.trim();forCar('fp',P.pre)});
+  on('nwo',v=>{f.wo=v.trim()});on('nin',v=>{f.in=v;$('nai')?.remove()});on('nout',v=>{f.out=v});on('nna',v=>{f.name=v.trim()});$('nna').onchange=()=>{const a=me();if(s.demo||!f.name||f.name===a)return;if(a&&kin(f.name)!==kin(a)){toast('この日報の氏名だけを変えました。いつもの氏名は「設定」で変えられます');return}set.me=f.name;pinMe();machHud()}; // 人の日報を書いても、自分の名前と無線番号は変えない
+  on('npr',v=>{P.pre=v.trim();forCar('fp',P.pre)});
   on('nme',v=>{if(L)shift.memo=v;s.memo=v});on('nre',v=>{P.rec=v});W.forEach((_,k)=>{on('wa'+k,v=>{own()[k].a=v});on('wb'+k,v=>{own()[k].b=v});on('wt'+k,v=>{own()[k].t=v})});for(const[id,k]of[['cp','p'],['cq','q'],['cw','w']])on(id,v=>{chk(nck)[k]=v});
   const hour=(id,put)=>{const e=$(id);if(e)e.onchange=()=>{const t=e.value.trim(),v=t?num(t):null;if(t&&v==null){sayTo('アワメーターは数字で入れてください。例：3482.5');return}put(v);save();const bad=(a,b)=>a!=null&&b!=null&&b<a;$('minfo').textContent=bad(c.m0,c.m1)||bad(P.w0,P.w1)?'終業時の値が、始業時より小さくなっています。':'';$('minfo').className='err'}};
   hour('nm0',v=>{c.m0=v;delete c.rd});hour('nm1',v=>{if(m&&!s.demo&&v!=null&&c.m1!=null&&m.h===c.m1){m.h=v;saveFleet()}c.m1=v});hour('nw0',v=>{P.w0=v});hour('nw1',v=>{P.w1=v;if(v!=null&&!(s.man&&v<m?.wh))forCar('wh',v)}); // 車両の最後の値がこの記録のものなら、一緒に直す
@@ -2628,7 +2661,7 @@ function setTab(keep){
   <div class="fld"><span>警告音</span>${sw('sound',set.sound,'警告音')}</div>
   <div class="fld"><span>アイドルのあと、自動で圧雪を開始<small>始業のアイドルの時間が終わると、そのまま圧雪中にします</small></span>${sw('auto',set.auto,'アイドルのあと、自動で圧雪を開始')}</div>
   <div class="fld"><span>作業中は、鍵をかける<small>走っている間は、「設定」と「車両」の＋－やスイッチに触れても変わりません。「変更する」を押すと、変えられます</small></span>${sw('lk',set.lk,'作業中は、鍵をかける')}</div>
-  <h3>無線番号</h3><div class="fld"><span>無線番号の登録<small>${radio.length?`${radio.length}件。直す、追加する、消すときは、ここから開きます`:'番号、名前、班を入れると、無線表になります'}</small></span><button data-a="rad">${radio.length?'直す':'登録'}</button></div>
+  <h3>無線番号</h3><div class="fld"><span>自分の無線番号<small id="swho">${esc(whoText())}</small></span><button data-a="who">${myNo()?'変える':'選ぶ'}</button></div><div class="fld"><span>無線番号の登録<small>${radio.length?`${radio.length}件。直す、追加する、消すときは、ここから開きます`:'番号、名前、班を入れると、無線表になります'}</small></span><button data-a="rad">${radio.length?'直す':'登録'}</button></div>
   <h3>日報</h3><label for="sme">氏名</label><input type="text" id="sme" maxlength="40" autocomplete="off" value="${esc(me())}"><div class="fld"><span>スタンド<small>${stands().length?esc(stands().map(q=>q.n).join('、')):'登録すると、給油のときに選べます'}</small></span><button data-a="st">${stands().length?'直す':'登録'}</button></div>
   ${shift&&!shift.demo?`<div class="fld"><span>画面を消さない</span><strong>${lock&&!lock.released?'有効':'使えません'}</strong></div>`:''}
   <h3>記録の控えと引っ越し</h3><p>日報、走行データ、登録内容を1つのファイルにします。iPhoneを替えるときや、ホーム画面に入れ直すときに使います。</p>
@@ -2637,9 +2670,9 @@ function setTab(keep){
   <h3>使う前に</h3><p>iPhoneのGPSには数メートルの誤差があります。隣の列との重なり合わせや、衝突の回避には使えません。ほかのアプリを開いている間は、iPhoneの決まりで位置の記録が止まります。戻ると記録を再開し、途切れた所は前後の位置から推定した線でつなぎます。</p>
   <p>タスク、危険箇所、走行データが、ひとりでにほかの人へ送られることはありません。走った線だけは、「記録」から選んで、ファイルで渡せます。</p>
   <h3>地図のデータ</h3><p>コース、リフト、支柱は © OpenStreetMap contributors（ODbL）、Overture Maps経由。地形は SRTM（Terrain Tiles）。実際のコースと違うことがあります。</p><p>航空写真は、国土地理院「<a href="https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto" target="_blank" rel="noopener">全国最新写真（シームレス）</a>」を加工して作成しました。写真は雪のない時期のもので、今の建物や索道と違うことがあります。</p><p>配車表の写真は、PP-OCRv6（PaddleOCR、Apache License 2.0）と ONNX Runtime（MIT License）で、このiPhoneの中だけで読み取ります。</p>`,{tabs:true,keep,lock:true});
-  $('sme').oninput=e=>{set.me=e.target.value.trim();saveKV('set',set)};
+  $('sme').oninput=e=>{set.me=e.target.value.trim();saveKV('set',set);machHud();$('swho').textContent=whoText()};
   act=async(a,v)=>{
-    if(lightAct(a,v)){menu(true);return}if(a==='wx'){wxSheet();return}if(a==='dat'){dataSheet();return}if(a==='man'){docsSheet();return}if(a==='st'){standSheet();return}if(a==='rad'){rg=0;rp=null;ropen=false;rq='';tab='redit';menu();return}
+    if(lightAct(a,v)){menu(true);return}if(a==='wx'){wxSheet();return}if(a==='dat'){dataSheet();return}if(a==='man'){docsSheet();return}if(a==='st'){standSheet();return}if(a==='who'){whoSheet({back:()=>menu()});return}if(a==='rad'){rg=0;rp=null;ropen=false;rq='';tab='redit';menu();return}
     if(a==='imp'){importSheet();return}if(a==='out'){packSheet();return}if(a==='in'){unpackSheet();return}
     if(a==='exp'){const t=JSON.stringify(regist());try{await navigator.clipboard.writeText(t);toast('登録内容をコピーしました')}catch(e){sheet('登録内容',`<p>下の文章をすべて選んでコピーしてください。</p><textarea id="xp" readonly style="min-height:220px">${esc(t)}</textarea>`,{});$('xp').select()}return}
     if(a==='w')setWid(mach,v);
@@ -2690,12 +2723,12 @@ function readAll(t){ // 日報と走行データの入ったファイル。登�
   const G={};for(const o of GATES){const t=d.gpic?.[o.id];if(typeof t==='string'&&t.length<6e6)try{const u=Uint8Array.from(atob(t),c=>c.charCodeAt(0));if(u[0]===255&&u[1]===216)G[o.id]=u.buffer}catch(e){}}
   return{reg,hist:H,chunks:K,alt:Z,gpic:G};
 }
-function useReg({days:D,...d}){({set,cp,tasks,radio,areas,pins}=d);if(D){const I=new Set(D.map(e=>e.id)),G=set.dayx||[];days=[...D,...days.filter(e=>!e.u&&!I.has(e.id)&&!G.includes(e.id))];saveDays()}photoHud();if(set.photo)getPhoto();if(shift&&!d.fleet.list.some(m=>m.id===mach.id))d.fleet.list.push(mach);setFleet(d.fleet);for(const[k,v]of Object.entries(d))saveKV(k,v);applyMode();setGates();buildC();machHud();hud()}
+function useReg({days:D,...d}){({set,cp,tasks,radio,areas,pins}=d);if(D){const I=new Set(D.map(e=>e.id)),G=set.dayx||[];days=[...D,...days.filter(e=>!e.u&&!I.has(e.id)&&!G.includes(e.id))];saveDays()}photoHud();if(set.photo)getPhoto();if(shift&&!d.fleet.list.some(m=>m.id===mach.id))d.fleet.list.push(mach);setFleet(d.fleet);for(const[k,v]of Object.entries(d))saveKV(k,v);applyMode();setGates();pinMe();buildC();machHud();hud()}
 function readBackup(t){ // 決まった形のものだけを受け取る
   let d;try{d=JSON.parse(t)}catch(e){return null}if(!d||d.app!=='assetsu')return null;
   const N=v=>typeof v==='number'&&isFinite(v),S=(v,n)=>String(v??'').slice(0,n),A=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],O=v=>v&&typeof v==='object'?Object.entries(v).filter(([k,o])=>k!=='__proto__'&&o&&typeof o==='object'):[],time=v=>N(v)?v:Date.now();
   const lim={w:[2,8],cw:[10,100],warn:[20,300],mh:[0,5]},st={...set};for(const k in lim)if(N(d.set?.[k]))st[k]=clamp(d.set[k],...lim[k]);for(const k of['sound','auto','photo','zc'])if(typeof d.set?.[k]==='boolean')st[k]=d.set[k];if(['auto','day','night'].includes(d.set?.mode))st.mode=d.set.mode;if(N(d.set?.lum))st.lum=clamp(Math.round(d.set.lum),1,5);
-  if(Array.isArray(d.set?.stands))st.stands=A(d.set.stands).map(o=>({n:S(o.n,12).trim(),p:S(o.p,16),ad:!!o.ad})).filter((o,i,L)=>o.n&&L.findIndex(x=>x.n===o.n)===i).slice(0,12);if(typeof d.set?.me==='string')st.me=S(d.set.me,40);
+  if(Array.isArray(d.set?.stands))st.stands=A(d.set.stands).map(o=>({n:S(o.n,12).trim(),p:S(o.p,16),ad:!!o.ad})).filter((o,i,L)=>o.n&&L.findIndex(x=>x.n===o.n)===i).slice(0,12);if(typeof d.set?.me==='string')st.me=S(d.set.me,40);st.no=S(d.set?.no,16);
   {const G=Object.fromEntries(GATES.map(o=>[o.id,d.set?.gates?.[o.id]]).filter(([,p])=>p&&N(p.x)&&N(p.y)).map(([k,p])=>[k,{x:p.x,y:p.y,t:time(p.t),...(N(p.a)?{a:clamp(Math.round(p.a),1,99)}:{})}]));if(d.set?.gates)st.gates=G}
   if(d.set?.words)st.words=Object.fromEntries(Object.entries(d.set.words).filter(([k,v])=>k!=='__proto__'&&Array.isArray(v)).slice(0,200).map(([k,v])=>[S(k,30),v.filter(x=>typeof x==='string').slice(0,40).map(x=>S(x,60))]));if(d.set?.say&&typeof d.set.say==='object')st.say=Object.fromEntries(Object.entries(d.set.say).filter(([k,v])=>k!=='__proto__'&&typeof v==='string'&&v.trim()).slice(0,200).map(([k,v])=>[S(k,30),S(v,20)]));if(Array.isArray(d.set?.dayx))st.dayx=d.set.dayx.filter(x=>typeof x==='string').slice(-500).map(x=>S(x,80));if(typeof d.set?.row?.n==='string'&&N(d.set.row.k))st.row={n:S(d.set.row.n,20),k:d.set.row.k};
   const one=(q,i)=>{const m={...MACH,id:S(q.id,20)||'v'+(i+1),log:[]};for(const k of['h','g','o'])m[k]=N(q[k])&&q[k]>=0?q[k]:null;m.at=time(q.at);m.name=S(q.name,20);m.no=S(q.no,16);m.rd=N(q.rd)?q.rd:null;m.mo=grOf(q.mo)?q.mo:'';m.mn=S(q.mn,20);m.yr=N(q.yr)?q.yr:null;m.ww=!!q.ww;m.w=N(q.w)?clamp(q.w,2,8):null;m.memo=S(q.memo,500);m.fk=q.fk===''||NP.KIND.includes(q.fk)?q.fk:null;m.fp=typeof q.fp==='string'?S(q.fp,8):null;m.wh=N(q.wh)&&q.wh>=0?q.wh:null;for(const[k,a,b]of[['ge',20,500],['o1',50,1000],['o2',50,1000],['idle',5,60]])if(N(q[k]))m[k]=clamp(q[k],a,b);m.o2=Math.max(m.o1,m.o2);
@@ -2923,7 +2956,7 @@ function startDemo(){ // 最初はエンジンスタートとアイドルから
   unlock();real={set:{...set},cp,pins,hist,tasks,radio,areas,snow,zone,plus,notes,days,docs,lines,fleet:{home,cur:mach.id,list:fleet}};const t=Date.now();ghost=zone=plus=null;notes=[];days=[];docs=[];lines=[];demo=null;
   setFleet({home:'v1',cur:'v1',list:[{...MACH,name:'2号車',no:'12',mo:'pb600s',w:5.5,h:3482.5,at:t,g:3392,o:3220,log:[{k:'g',h:3392,t:t-12*864e5},{k:'o',h:3220,t:t-29*864e5}]},
     {...MACH,id:'v2',name:'5号車',no:'21',mo:'df430',w:6,h:6120.4,at:t-2*864e5,g:6058,o:6011,log:[]}]});
-  set={...set,me:'',ov:null,stands:[['第1車庫','見本の場所A',1],['第2車庫','見本の場所B'],['中腹','見本の場所C',1],['山頂','見本の場所D']].map(([n,p,ad])=>({n,p,ad:!!ad}))};
+  set={...set,me:'',no:'',row:null,ov:null,stands:[['第1車庫','見本の場所A',1],['第2車庫','見本の場所B'],['中腹','見本の場所C',1],['山頂','見本の場所D']].map(([n,p,ad])=>({n,p,ad:!!ad}))};
   shift={id:'demo',start:t,stat:{},memo:'上部は新雪15cm、下部は締まっている。',demo:true,eng:[{on:t,v:'v1'}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf('v1');
   chunks=[];cur=null;seq=0;pins=[];hist=[];tasks=[];areas={};cp=structuredClone(cp);gps=veh=lastPt=tail=gapQ=null;
   demoHist();demoLists(t);demoSnow();buildC();{const c=find('長坂ゲレンデ');lines=[{id:'l0',...LINES.parse(LINES.pack(only(hist[1]._c,c),'長坂　他の人の線（見本）'))}]}groom=false;layout();whole();
@@ -3003,7 +3036,7 @@ async function turnEW(){
   setGates();gatePics().then(()=>{if(veh)checkPins()});
   if(!s?.ew&&(s||c||h||ar))await turnEW(); // 前の版から使っているとき
   if(s?!s.oil:fl||ma){oilUp(fleet);saveKV('set',set);saveFleet()}
-  buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
+  pinMe();buildC();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
   if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
   else{layout();whole();autoPlan();setTimeout(weighNew,4000)}
@@ -3012,5 +3045,5 @@ async function turnEW(){
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
   }
 })();
-window.__app={openLine,openPast,ghosted,overlay,keepLines,only,runsOn,get lines(){return lines},readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,placeName,oddWords,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get wx(){return wx},set wx(v){wx=v},wxRead,wxGet,wxSheet,dataSheet,docsSheet,cutOff,WXU,get s(){return{set,cp,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,deep,snow,zone,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near,plus,notes,days,docs}},lookWord,takePack,usePlan,trod,skipped,nearly,looks,cname,nipGroups,pct,polyArea,readBackup,toScr,sense,cam3,addLists,setHome,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
+window.__app={me,myNo,openLine,openPast,ghosted,overlay,keepLines,only,runsOn,get lines(){return lines},readAll,elev,weigh,zword,get zlog(){return zlog},crewOf,radioPlan,wordCourses,placeName,oddWords,readWords,dayOf,ownRow,draftOf,planSheet,get plans(){return plans},get wx(){return wx},set wx(v){wx=v},wxRead,wxGet,wxSheet,dataSheet,docsSheet,cutOff,WXU,get s(){return{set,cp,seq,run,made,runDist,mach,fleet,home,real,ar,aim,tasks,radio,areas,edit,past,pick,deep,snow,zone,trav,ghost,shift,chunks,pins,hist,groom,dist,area:area(),gps,veh,here,cells,cam,C,follow,near,plus,notes,days,docs}},lookWord,takePack,usePlan,trod,skipped,nearly,looks,cname,nipGroups,pct,polyArea,readBackup,toScr,sense,cam3,addLists,setHome,relOf,est,mstat,parked,report,summary,parseRadio,parseStands,pagesOf,sameDay,lack,strands,choose,sweep,mendOf,recut,patch(f){f({shift,mach});saveShift();layout()}};
 }
