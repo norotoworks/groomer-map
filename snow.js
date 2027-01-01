@@ -59,6 +59,12 @@ function wide(z){ // 名前と値を置く所。横と縦に切ってみて、�
   for(let s=q[2]/2;s>.5;s/=2)for(let o=null;o!==q;){o=q;for(let k=0;k<8;k++)at(o[0]+s*Math.cos(k*Math.PI/4),o[1]+s*Math.sin(k*Math.PI/4))}
   return[Math.round(q[0]),Math.round(q[1])];
 }
+function signs(z){ // 標識を立てる所。長い範囲では、およそ65 mごとに、その高さ（か横の位置）での真ん中
+  const b=z.b,o=b[3]-b[1]>b[2]-b[0]?1:0,l=b[2+o]-b[o],n=Math.max(1,Math.round(l/65)),S=[];if(n<2)return[[z.m[0],z.m[1]]];
+  for(let k=0;k<n;k++){const v=b[o]+l*(k+.5)/n,X=[];for(const p of z.p)for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const a=p[j+o],c=p[i+o];if((a>v)!==(c>v))X.push(p[j+1-o]+(v-a)/(c-a)*(p[i+1-o]-p[j+1-o]))}
+    X.sort((a,b)=>a-b);let w=0,m=null;for(let i=0;i+1<X.length;i+=2)if(X[i+1]-X[i]>w){w=X[i+1]-X[i];m=(X[i]+X[i+1])/2}if(m!=null)S.push((o?[m,v]:[v,m]).map(q=>Math.round(q*10)/10))}
+  return S;
+}
 const read=t=>{try{return JSON.parse(String(t).replace(/^\uFEFF/,''))}catch(e){return null}};
 function geo(xy){ // 面の形（Polygon か MultiPolygon）を {a:広さha,w:平均の幅m,p:[輪,…],b:範囲,m:名前を置く所} にする。輪は[x,y,x,y,…]。面でなければ null
   let all=0;
@@ -73,19 +79,20 @@ function zones(t,xy){ // [{k:番号,o:ほかにありうる番号,n:名前,…ge
   for(const f of(Array.isArray(j?.features)?j.features:[]).slice(0,400)){const q=f?.properties||{},z=G(f?.geometry);if(z)O.push({k:key(String(q.no??'')),o:(Array.isArray(q.or)?q.or:[]).map(v=>key(String(v))).filter(Boolean),n:String(q.name??'').trim().slice(0,40),...z})}
   return O.length?O:null;
 }
-/* 追加データ。区切りの線のファイルに、踏む範囲、道、目印、崖、配車表の言葉、注意、予定、写真、車両と無線番号とスタンドの一覧、配られた資料の要点、積雪のCSVを足したもの（plus,notes,days,pics,lists,docs,snow）。
+/* 追加データ。区切りの線のファイルに、踏む範囲、道、目印、崖、雪を落とさない所、配車表の言葉、注意、予定、写真、車両と無線番号とスタンドの一覧、配られた資料の要点、積雪のCSVを足したもの（plus,notes,days,pics,lists,docs,snow）。
    隊の中だけの情報なので、使う人が自分の端末で読み込む。このアプリには入れない。形の決まったものだけを受け取り、違えば null */
 function pack(t,xy){
   const j=read(t),q=j?.plus;if(!q||typeof q!=='object')return null;const G=geo(xy),L=v=>Array.isArray(v)?v.filter(o=>o&&typeof o==='object'):[],T=(v,n=60)=>typeof v==='string'?v.trim().slice(0,n):'',N=(v,a,b)=>typeof v==='number'&&v>=a&&v<=b?v:null,K=v=>(Array.isArray(v)?v:[]).map(v=>T(v)).filter(Boolean).slice(0,60);
   const pt=c=>{const[x,y]=Array.isArray(c)?xy(+c[1],+c[0]):[NaN];return Math.abs(x)<3e4&&Math.abs(y)<3e4?[Math.round(x*10)/10,Math.round(y*10)/10]:null},line=l=>{const p=(Array.isArray(l)?l:[]).slice(0,5e3).map(pt);return p.length>1&&p.every(Boolean)?p.flat():null};
   const c=L(q.courses).slice(0,200).map(o=>{const z=o.area?G(o.area):null,l=(Array.isArray(o.lines)?o.lines:[]).slice(0,60).map(line).filter(Boolean),r={k:T(o.key)};if(!r.k)return null;
-    for(const[a,v]of[['n',T(o.name)],['w',T(o.when,8)],['h',T(o.who,30)],['t',T(o.text,200)],['u',o.with?K(o.with):null],['y',o.early?K(o.early):null],['m',o.mate?K(o.mate):null],['e',T(o.near)],['p',T(o.by,30)],['b',N(o.width,3,40)],['f',N(o.full,30,100)]])if(v!==''&&v!==null)r[a]=v;
+    for(const[a,v]of[['n',T(o.name)],['w',T(o.when,8)],['h',T(o.who,30)],['t',T(o.text,200)],['u',o.with?K(o.with):null],['y',o.early?K(o.early):null],['m',o.mate?K(o.mate):null],['e',T(o.near)],['p',T(o.by,30)],['b',N(o.width,3,40)],['f',N(o.full,30,100)],['fr',o.free===true?1:null]])if(v!==''&&v!==null)r[a]=v;
     if(z)r.z={k:'',o:[],n:'',...z,...(o.thin?{thin:1}:{})};else if(l.length)r.L=l;return r}).filter(Boolean);
   const m=L(q.marks).slice(0,60).map(o=>{const p=pt(o.at);return p&&T(o.name)?{t:T(o.name),x:p[0],y:p[1],k:T(o.kind,4)}:null}).filter(Boolean),h=L(q.cliffs).slice(0,60).map(o=>{const a=G(o.area),b=G(o.edge)||a;return a?{t:T(o.name)||'崖（目安）',p:a.p,q:b.p,b:b.b,m:a.m}:null}).filter(Boolean);
+  const ns=L(q.nosnow).slice(0,60).map(o=>{const a=G(o.area);return a?{t:T(o.name),r:T(o.why,40),no:T(o.no,8),d:T(o.doc,20),p:a.p,b:a.b,s:signs(a)}:null}).filter(Boolean); // 雪を落とさない所　r:わけ　d,no:マニュアルの資料の名前と番号
   const pl=L(q.places).slice(0,200).map(o=>{const a=G(o.area),p=o.at?pt(o.at):null;return a&&T(o.name)?{t:T(o.name),k:K(o.courses),p:a.p,b:a.b,...(p?{x:p[0],y:p[1]}:{})}:null}).filter(Boolean); // 道の呼び名
   const w={};for(const[k,v]of Object.entries(q.words&&typeof q.words==='object'?q.words:{}).slice(0,300))if(K(v).length)w[T(k,20)]=K(v);
   const D=/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-  return{c,m,h,w,q:pl,s:L(q.pairs).slice(0,30).map(o=>({n:T(o.name),c:K(o.courses)})).filter(o=>o.n&&o.c.length>1),from:T(q.from),
+  return{c,m,h,n:ns,w,q:pl,s:L(q.pairs).slice(0,30).map(o=>({n:T(o.name),c:K(o.courses)})).filter(o=>o.n&&o.c.length>1),from:T(q.from),
     notes:L(j.notes).slice(0,500).map(o=>({a:T(o.area,30),c:K(o.courses),t:T(o.text,400),...(T(o.on)?{on:T(o.on)}:{})})).filter(o=>o.t),
     days:L(j.days).slice(0,1e3).filter(o=>D.test(o.date)&&T(o.name)).map(o=>({id:T(o.id)||`p${o.date}-${T(o.name)}`,d:o.date,h:T(o.hours,30),n:T(o.name),c:K(o.courses),m:T(o.memo,200)})),
     docs:L(j.docs).slice(0,20).map(d=>({n:T(d.name,20),u:T(d.sub,30),f:T(d.from,90),p:T(d.lead,120),s:L(d.parts).slice(0,40).map(s=>({h:T(s.head,40),g:T(s.page,12),l:L(s.items).slice(0,80).map(o=>({t:T(o.text,400),n:T(o.no,8),b:T(o.head,60),q:o.say==='o'||o.say==='x'?o.say:'',c:K(o.courses)})).filter(o=>o.t)})).filter(s=>s.l.length)})).filter(d=>d.n&&d.s.length),
