@@ -432,18 +432,24 @@ function reliefOf(p){ // 地形の陰影を、配色に合わせて染める
   for(const[op,col]of[['color',p.tint],['multiply',p.mul]]){x.globalCompositeOperation=op;x.fillStyle=col;x.fillRect(0,0,c.width,c.height)}relief.p=p;return relief.c=c;
 }
 const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),areaP=pathOf([M.area]),linkP=pathOf(M.links),roadP=pathOf(M.roads),liftP=pathOf(M.lifts.map(l=>l[2]));
-const foot=()=>['ebar','pbar','zbar','nbar','lbar','abar','ibar','bar','start'].map($).find(e=>!e.hidden)||$('bar');
+const FOOT=['ebar','pbar','zbar','nbar','lbar','abar','ibar','bar','start'],foot=()=>FOOT.map($).find(e=>!e.hidden)||$('bar');
+/* 画面の大きさは、画面いっぱいに置いた地図の大きさで測る（下のバーと同じ基準になる）。iPhoneでは、開いた直後などに、知らせ（resize）が来ないまま、または知らせのあとから、高さが変わることがある。
+   そこで、大きさが変わっていないかを自分でも見て、ずれていたら合わせ直す */
+const sizeOf=()=>[cv.clientWidth||innerWidth,cv.clientHeight||innerHeight],spanOf=()=>{const F=foot(),T=$('top');return[...sizeOf(),T.hidden?0:T.offsetHeight,F.offsetWidth,F.offsetHeight].join()};
+let spans='';const settle=()=>{if(spans&&spanOf()!==spans)resize()}; // spans:合わせたときの大きさ
+setInterval(settle,1000);if(self.ResizeObserver){const o=new ResizeObserver(()=>requestAnimationFrame(settle));for(const e of[cv,$('top'),...FOOT.map($)])o.observe(e)}
+for(const[t,n]of[[window,'pageshow'],[document,'visibilitychange'],[self.visualViewport,'resize']])t?.addEventListener(n,()=>{for(const ms of[0,120,400])setTimeout(settle,ms)});
 // ホーム画面から開くと、iPhoneの側の都合で、ページの高さが画面より時計の所の分だけ短いことがある。下の端はアプリからは使えないので、そのぶん下のバーをよける余白をなくす
-function cutOff(){if(document.activeElement?.matches?.('input,textarea,select'))return;const W=innerWidth,H=innerHeight,s=self.screen||{},d=(W<H?Math.max(s.width,s.height):Math.min(s.width,s.height))-H;document.documentElement.classList.toggle('cut',!!navigator.standalone&&d>30&&d<110)}
+function cutOff(){if(document.activeElement?.matches?.('input,textarea,select'))return;const[W,H]=sizeOf(),s=self.screen||{},d=(W<H?Math.max(s.width,s.height):Math.min(s.width,s.height))-H;document.documentElement.classList.toggle('cut',!!navigator.standalone&&d>30&&d<110)}
 let wholeAt=''; // はじめの画面の地図を動かしていないうちは、窓の大きさが変わるたびに、全体が入るように合わせ直す
 const camKey=()=>[cam.x,cam.y,cam.s,cam.rot].join();
 function resize(){
-  const kept=wholeAt===camKey();cutOff();document.documentElement.classList.remove('bare');  vw=innerWidth;vh=innerHeight;dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
+  const kept=wholeAt===camKey();cutOff();document.documentElement.classList.remove('bare');[vw,vh]=sizeOf();dpr=Math.min(2,devicePixelRatio||1);cv.width=vw*dpr;cv.height=vh*dpr;
   const F=foot(),T=$('top').hidden?0:$('top').offsetHeight,B=F.offsetHeight||(big?parseFloat(getComputedStyle($('mapf')).paddingBottom)||0:0);
-  const side=innerHeight<=520&&innerWidth>innerHeight,sw=side?F.offsetWidth:0;
+  const side=vh<=520&&vw>vh,sw=side?F.offsetWidth:0;
   document.documentElement.style.setProperty('--under',T+'px');document.documentElement.style.setProperty('--barh',(side?0:B)+'px');document.documentElement.style.setProperty('--sidew',sw+'px');
   free=[0,T,vw-sw,vh-(side?0:B)];bezel(!$('start').hidden||!$('ibar').hidden);A=[(free[0]+free[2])/2,free[1]+(free[3]-free[1])*(shift&&!still()?.6:.5)];
-  if(kept&&(big||!$('start').hidden))whole();stale=dirty=true;room();
+  if(kept&&(big||!$('start').hidden))whole();stale=dirty=true;room();spans=spanOf();
 }
 /* はじめの画面では、地図を計器盤の窓にはめる。枠の絵は style.css の #mapf i で、ここでは窓の場所を決めて、まわりを金属の板でふさぐ */
 let bz='';
@@ -452,7 +458,7 @@ function bezel(on){
   const p=getComputedStyle(f),n=k=>parseFloat(p['padding'+k])||0,side=W<vw,x=n('Left')+16.5,y=Math.max(n('Top')-9,3)+17,a=W-x-15-(side?0:n('Right')),b=H-y-(side?n('Bottom')+18:19),k=[W,H,x,y,a,b].join();
   D.classList.add('home');D.classList.toggle('low',b<128);D.classList.toggle('mid',b<160);D.classList.toggle('cmp',b>=160&&b<188);D.classList.toggle('tiny',b<84);D.classList.toggle('bare',b<44);if(b<44){f.hidden=true;return}free=[x,y,x+a,y+b];if(bz===k)return;bz=k;
   D.style.setProperty('--wy',y+'px');D.style.setProperty('--wr',vw-x-a+'px');const at=(l,t,w,h)=>`left:${l}px;top:${t}px;width:${w}px;height:${h}px`,m=8;
-  f.innerHTML=[[0,0,W,y-m],[0,y-m,x-m,b+2*m],[x+a+m,y-m,W-x-a-m,b+2*m],[0,y+b+m,W,H-y-b-m+(side?0:2)]].map(([l,t,w,h])=>`<b style="${at(l,t,w,h)};background-position:${-l}px ${-t}px"></b>`).join('')+`<i style="${at(x,y,a,b)}"></i>`;
+  /* 下の板は、画面の下の端より先まで敷く。高さが変わって合わせ直すまでの間も、枠の下に地図がはみ出さない */f.innerHTML=[[0,0,W,y-m],[0,y-m,x-m,b+2*m],[x+a+m,y-m,W-x-a-m,b+2*m],[0,y+b+m,W,vh-y-b-m+200]].map(([l,t,w,h])=>`<b style="${at(l,t,w,h)};background-position:${-l}px ${-t}px"></b>`).join('')+`<i style="${at(x,y,a,b)}"></i>`;
 }
 function room(){ // 狭い画面に警告が出たら、拡大と縮小から順に隠して、シャットダウンと重ならないようにする
   const t=$('tools'),p=$('photo'),box=e=>e.getBoundingClientRect(),over=(a,q)=>a.width&&q.width&&q.bottom+6>a.top&&q.top<a.bottom&&q.right+4>a.left&&q.left<a.right;t.classList.remove('slim','gone');p.classList.remove('gone');if(over(box(p),box(foot())))p.classList.add('gone');
@@ -703,7 +709,7 @@ function ungroom(r){ // r の回に圧雪した線を、走っただけの線に
 const swapped=(L,A,D)=>{const x=new Set(D);return[...L.filter(k=>!x.has(k)),...A].sort((a,b)=>a.t-b.t)};
 $('aok').onclick=()=>{if(near){muted=near.id;checkPins()}};$('apic').onclick=()=>{if(near?.k==='gate')openGate(near)};
 let tt=0,undo=null;
-function toast(m,u){$('ttext').textContent=m;undo=u||null;$('tundo').hidden=!u;$('toast').classList.toggle('low',!$('sheet').hidden||innerHeight-foot().offsetHeight<96);$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,u?7000:3000)}
+function toast(m,u){$('ttext').textContent=m;undo=u||null;$('tundo').hidden=!u;$('toast').classList.toggle('low',!$('sheet').hidden||vh-foot().offsetHeight<96);$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,u?7000:3000)}
 $('tundo').onclick=()=>{undo?.();$('toast').hidden=true};
 
 /* ---------- エンジンと整備 ---------- */
@@ -1098,8 +1104,8 @@ let big=false; // はじめの画面とアイドルの画面で、地図を全�
 $('full').onclick=()=>{unlock();const k=wholeAt===camKey();big=!big;layout();if(k||!big&&!shift)whole()}; // 全体を見ていたとき、はじめの画面に戻るときは、全体が入るように合わせ直す
 let scene='';const SCENE=['ebar','pbar','zbar','nbar','lbar','abar','ibar','start','top'],LCDS={start:'#scar>*,#splan>*,#smach .lcd>*',ibar:'#iring>*,#iside>*,#iplan>*,#ibar .trio>*'}; // 画面が替わったら、新しい画面の液晶を点灯させる
 function whole(){fit([-2300,-1850,2300,2350],14);wholeAt=camKey()}
-function begin(){
-  unlock();autoPlan();const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
+function begin(sure){ // sure:どちらの日の分で始めるかを、確かめてある
+  unlock();const e1=sure!==true&&early();if(e1){askDay(e1);return}autoPlan('go');const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
   layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
   const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift===s&&oops())goHome()});
 }
@@ -1110,7 +1116,7 @@ async function finish(rep=true){ // rep:続けて日報を開く。false なら�
   act=null;aim=null;setGroom(false);closeChunk();shift.we??=eng().off;(shift.f??={}).name||=me();const s=summary();if(shift.demo){endDemo();next(s);return}
   saveFleet();hist.unshift(s);tasks=tasks.filter(t=>!t.done);for(const t of tasks)delete t.look;db.set('tasks',tasks);if(zg)endZ();await Promise.all([db.set('hist',hist),db.set('shift',null),saveZ()]);
   pins=pins.filter(p=>p.k!=='winch');db.set('pins',pins);
-  leave();next(s);setTimeout(weighNew,1500);
+  leave();autoPlan('end');next(s);setTimeout(weighNew,1500);
 }
 /* 日報の画面からの戻り道。エンジンを切ったあとはスタートへ、アイドル中と作業中は、ひとつ前の画面へ */
 const backTo=()=>!shift||parked()==='off'?'スタートに戻る':shift.idle?'アイドルに戻る':'作業に戻る';
@@ -1403,8 +1409,13 @@ function readWords(){ // 読むときの候補にする言葉
   for(const k of[...Object.keys(set.words||{}),...Object.keys(set.say||{})])S.add(k);return[...S];
 }
 const startOf=p=>onDay(p.day,p.at?p.at.padStart(5,'0'):''),open1=p=>startOf(p)-(p.at?4*36e5:0),close1=p=>startOf(p)+(p.at?20:24)*36e5; // 出勤の4時間前から、その日の配車表として使う
-const planAt=t=>plans.filter(p=>open1(p)<=t&&t<close1(p)).sort((a,b)=>startOf(b)-startOf(a))[0],nowPlan=()=>planAt(Date.now()),nextPlan=()=>{const t=Date.now(),L=plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b));return L.find(p=>!p.used)||L.at(-1)};
-const dayName=p=>p.day===ymd(Date.now())?'今日':md(onDay(p.day,'12:00')),planWhen=p=>`${dayName(p)}${p.at?`　${p.at} 出勤`:''}`,mine=p=>p.rows[p.me];
+const planAt=t=>plans.filter(p=>open1(p)<=t&&t<close1(p)).sort((a,b)=>startOf(b)-startOf(a))[0];
+/* はじめの画面に出す配車表。車両と担当コースも、これを入れる。今日の分の作業を終えたら（休みの日と、始まりから8時間たったあとも）、読み込んである次の分に移る。次の分がなければ、今日の分のまま */
+const ranOn=p=>{const a=open1(p),z=close1(p);return hist.some(h=>!h.demo&&!h.man&&h.start>=a&&h.start<z&&planAt(h.start)===p)},spent=p=>p.me===-1||offDay(mine(p))||Date.now()>startOf(p)+(p.at?8:20)*36e5||ranOn(p);
+const nextPlan=()=>{const t=Date.now(),L=plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b));return L.find(p=>!spent(p))||L.at(-1)};
+const ahead=p=>!p.hold&&(hist.some(h=>!h.demo&&!h.man&&h.end>=today0())||plans.some(q=>q!==p&&q.day===ymd(Date.now())&&spent(q))); // 始まりの4時間前より早くても、次の分を入れてよいか。今日の分を終えたあとだけ
+const ripe=p=>!!p&&(shift?planAt(shift.start)===p:nextPlan()===p&&(open1(p)<=Date.now()||ahead(p))); // この配車表の車両と担当コースを、いま入れるか
+const dayName=p=>p.day===ymd(Date.now())?'今日':p.day===ymd(onDay(ymd(Date.now()),'12:00')+864e5)?'明日':md(onDay(p.day,'12:00')),planWhen=p=>`${dayName(p)}${p.at?`　${p.at} 出勤`:''}`,mine=p=>p.rows[p.me];
 /* 配車表の出勤の時刻を、日報の勤務時間に入れる。f.ai:配車表から入れた時刻。手で直したり消したりした時刻は変えない */
 const inAt=p=>{const r=mine(p),h=parseInt(p.at);return!p.at||!r||offDay(r)||r.h==='A'&&h<12||r.h==='P'&&h>=12?'':p.at.padStart(5,'0')}; // 休みの半日に当たる時刻は入れない
 function planFor(s){ // その記録の勤務に当たる配車表。1枚の時刻は、その日のはじめの出動にだけ使う
@@ -1434,16 +1445,23 @@ function shedSheet(){ // 自分の格納場所を選ぶ
   act=(a,b)=>{if(b===v){closeSheet();return}const undo=set1(b);closeSheet();toast(b?`格納場所を、${shedName(b)}にしました`:'格納場所を、記入なしにしました',undo)};
 }
 const planText=p=>{const r=mine(p);return p.me===-1?'自分の行はありません':offDay(r)?'休み':[p.v&&carNo(p.v),p.c?.length?nipGroups(p.c).map(g=>g.n).join('、')||p.c.map(kname).join('、'):placeName(r.t)].filter(Boolean).join('　')||'車両とコースの記入なし'};
-function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();dayHud();if(p)b.innerHTML=`<span>${offDay(mine(p))?planWhen(p):planWhen(p).replace(/^今日/,'今日の担当')}${halfOf(mine(p))?`　${halfOf(mine(p))}`:''}${mine(p)?.b&&!offDay(mine(p))?`<i>格納 ${esc(shedName(mine(p).b,1))}</i>`:''}</span><b>${esc(planText(p))}</b>`}
+function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();dayHud();if(p)b.innerHTML=`<span>${dayName(p)}の担当${p.at&&!offDay(mine(p))?`　${p.at} 出勤`:''}${halfOf(mine(p))?`　${halfOf(mine(p))}`:''}${mine(p)?.b&&!offDay(mine(p))?`<i>格納 ${esc(shedName(mine(p).b,1))}</i>`:''}</span><b>${esc(planText(p))}</b>`}
 function usePlan(p){ // 車両と担当コースを入れる。作業中は、担当コースだけ。返すのは、知らせる文章と取り消し
-  const r=mine(p),K=(p.c||[]).filter(known),was={tasks,cp:JSON.stringify(cp),stat:shift&&JSON.stringify(shift.stat),list:[...fleet],home,cur:mach.id,blank:fleet.find(m=>!m.name)},t=Date.now(),said=[];p.used=t;savePlans();
+  const r=mine(p),K=(p.c||[]).filter(known),was={tasks,cp:JSON.stringify(cp),stat:shift&&JSON.stringify(shift.stat),list:[...fleet],home,cur:mach.id,blank:fleet.find(m=>!m.name)},t=Date.now(),said=[],soon=!shift&&open1(p)>t,since=soon?Math.max(today0(),...hist.map(h=>!h.demo&&!h.man&&h.end||0)):today0();p.used=t;if(soon)p.pre={v:mach.id,tasks:structuredClone(tasks)};else delete p.pre;savePlans(); // soon:今日の分を終えて、次の日の分を先に入れる　p.pre:入れる前の車両とタスク。今日もう一度走るときに戻す
+ 
   if(p.v&&!offDay(r)&&!shift){const n=carNo(p.v);let m=fleet.find(x=>x.name===n);if(!m&&was.blank)(m=was.blank).name=n;if(!m){const{ge,o1,o2,idle}=mach;m={...MACH,id:'v'+t,name:n,at:t,ge,o1,o2,idle,log:[]};fleet=[...fleet,m]}mach=m;said.push(n)}
-  if(K.length){tasks=tasks.filter(q=>q.type!=='course'||K.includes(q.c)||shift&&q.done||q.t>=today0()&&C.some(c=>c.key===q.c&&!c.road&&lax(c)));for(const k of K){if(!tasks.some(q=>q.type==='course'&&q.c===k))tasks.push({id:'t'+t+k,type:'course',c:k,t,done:null,...(C.some(c=>c.key===k&&(allIn(c,K)||c.mate?.some(q=>K.includes(q))))?{w:1}:{})});if(cp[k]?.skip)cp[k].skip=false;if(shift?.stat[k]===3)delete shift.stat[k]}joinWeek(onDay(p.day,'12:00'));said.push(K.length<3?K.map(kname).join('と'):`担当コース ${K.length}つ`)}else if(isW(r)){tasks=tasks.filter(q=>q.type!=='course'||shift&&q.done||q.t>=today0());said.push('ウインチ')} // 前の日の担当を残さない
+  if(K.length){tasks=tasks.filter(q=>q.type!=='course'||K.includes(q.c)||shift&&q.done||q.t>=since&&C.some(c=>c.key===q.c&&!c.road&&lax(c)));for(const k of K){if(!tasks.some(q=>q.type==='course'&&q.c===k))tasks.push({id:'t'+t+k,type:'course',c:k,t,done:null,...(C.some(c=>c.key===k&&(allIn(c,K)||c.mate?.some(q=>K.includes(q))))?{w:1}:{})});if(cp[k]?.skip)cp[k].skip=false;if(shift?.stat[k]===3)delete shift.stat[k]}joinWeek(onDay(p.day,'12:00'));said.push(K.length<3?K.map(kname).join('と'):`担当コース ${K.length}つ`)}else if(isW(r)){tasks=tasks.filter(q=>q.type!=='course'||shift&&q.done||q.t>=since);said.push('ウインチ')} // 前の日の担当を残さない
   const put=()=>{if(shift)saveShift();saveKV('cp',cp);saveTasks();saveMach();layout()};put();
-  return[(said.length?`配車表から、${said.join('と')}を入れました`:`配車表を入れました`)+(r?.b&&!offDay(r)?`。格納は、${shedName(r.b)}です`:''),said.length?()=>{tasks=was.tasks;cp=JSON.parse(was.cp);if(shift&&was.stat)shift.stat=JSON.parse(was.stat);fleet=was.list;if(was.blank&&said[0]===was.blank.name)was.blank.name='';home=was.home;if(!shift)mach=car(was.cur);put()}:null];
+  const D=soon?dayName(p)+'の':'';return[(said.length?`${D}配車表から、${said.join('と')}を入れました`:`${D}配車表を入れました`)+(r?.b&&!offDay(r)?`。格納は、${shedName(r.b)}です`:''),said.length?()=>{tasks=was.tasks;cp=JSON.parse(was.cp);if(shift&&was.stat)shift.stat=JSON.parse(was.stat);fleet=was.list;if(was.blank&&said[0]===was.blank.name)was.blank.name='';home=was.home;if(!shift)mach=car(was.cur);if(soon){delete p.used;delete p.pre;p.hold=1;savePlans()}put()}:null]; // soon のときに取り消すと、その日になってから入れる
 }
-function autoPlan(){ // その日になったら、始める前に入れる
-  if(!canRead()||shift||still())return;const p=nowPlan();if(p&&!p.used&&p.me!=null){const[m,u]=usePlan(p);if(u)toast(m,u)}else planHud();
+function autoPlan(how){ // その日になったら、または今日の分を終えたら、始める前に入れる　how:'go' は始動の直前で、その日の分だけ。'end' は作業を終えた直後で、知らせは出さない
+  if(!canRead()||shift||still())return;const p=nextPlan();if(p&&!p.used&&p.me!=null&&ripe(p)&&(how!=='go'||open1(p)<=Date.now())){const[m,u]=usePlan(p);if(u&&how!=='end')toast(m,u)}else planHud();
+}
+const early=()=>canRead()?plans.find(p=>p.used&&p.pre&&open1(p)>Date.now()):null; // 先に入れてある、次の日の分
+function askDay(p){ // 次の日の分が入っているのに、今日もう一度走るとき。どちらの分の記録にするかを、始める前に確かめる
+  const q=p.pre,T=q.tasks.filter(t=>t.type==='course').map(t=>t.c),d=dayName(p);
+  sheet('どちらの分で始めますか？',`<p>いまは、${d}の担当が入っています。今日もう一度走るときは、今日の分に戻して始めてください。</p><button class="pri wide" data-a="back">今日の分で始める<small>${esc([cn(car(q.v)),T.length?nipGroups(T).map(g=>g.n).join('、')||T.map(kname).join('、'):''].filter(Boolean).join('　'))}</small></button><button class="wide" data-a="go">${d}の分で始める<small>${esc(planText(p))}</small></button>`,{short:true});
+  act=a=>{closeSheet();if(a==='back'){mach=car(q.v);tasks=[...q.tasks,...tasks.filter(t=>t.type!=='course'&&!q.tasks.some(o=>o.id===t.id))];delete p.used;delete p.pre;saveTasks();saveMach();savePlans()}begin(true)}; // 戻したときは、終えたあとに、次の日の分をまた入れる
 }
 setInterval(()=>{if($('sheet').hidden)autoPlan()},30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('sheet').hidden)autoPlan()});
 async function readFiles(say){ // say:取り込んだ割合
@@ -1532,7 +1550,7 @@ function planSheet(p,keep){ // 確かめて、直して、入れる
     if(a==='ok'){if($('wca'))setCar($('wca').value);if(p.me==null){sayTo('自分の行を選んでください。');$('wme').scrollIntoView({block:'center'});return}const t=Date.now();if(close1(p)<=t){sayTo('過ぎた日付です。日付と出勤の時刻を確かめてください。');$('wday').scrollIntoView({block:'center'});return}
       const{pic,vague,hand,nb,dim,...o}=p;delete o.used;for(const q of plans)if(twin(p,q))db.set('pic-'+q.id,null);plans=[o,...plans.filter(q=>q.id!==p.id&&!twin(p,q))].sort((a,b)=>startOf(b)-startOf(a));for(const q of plans.splice(14))db.set('pic-'+q.id,null);savePlans();clockAll(o);
       if(fresh&&pic)pic.toBlob(async b=>{if(b)db.set('pic-'+o.id,await b.arrayBuffer())},'image/jpeg',.75);closeSheet();
-      if(open1(o)<=t){const[m,u]=usePlan(o);toast(m+(shift&&o.v&&carNo(o.v)!==mach.name?`。車両は${cn(mach)}のままです`:''),u)}else{layout();toast(`${md(startOf(o))}の配車表を入れました${o.v||o.c?.length?'。その日になると、車両と担当コースが変わります':''}`)}}
+      if(ripe(o)){const[m,u]=usePlan(o);toast(m+(shift&&o.v&&carNo(o.v)!==mach.name?`。車両は${cn(mach)}のままです`:''),u)}else{layout();toast(`${dayName(o)}の配車表を入れました${(o.v||o.c?.length)&&startOf(o)>t?`。${dayName(o)==='明日'?'今日の作業を終える':dayName(o)==='今日'?'次に始める前になる':'その日になる'}と、車両と担当コースが変わります`:''}`)}}
   };
 }
 function saySheet(L,back){ // 略語の呼び名を決める。空にすると、書いてあるまま出す
@@ -1561,7 +1579,7 @@ const norm=s=>String(s).normalize('NFKC').toLowerCase();
 const team=s=>{const t=String(s||'').normalize('NFKC').replace(/^[【\[(〔]|[】\])〕:：]$/g,'').trim().slice(0,20);return/^[0-9a-z]{1,2}$/i.test(t)?t+'班':t}; // 「1」や「A」だけなら「班」をつける
 const teamAt=g=>!g?9:/隊長/.test(g)?-1:/パトロール/.test(g)?2:/会社|社員|本社|事務所/.test(g)?3:/班$/.test(g)?0:1; // 隊長、班、そのほか、パトロール、会社の順に並べる
 function radioPlan(){ // 無線表に車両と場所を出す配車表 p と、選べる表 L。作業中は、始動したときの表を使い、前の日に読んだ次の表を今日の配車と取り違えないようにする
-  const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planAt(shift.start):nowPlan()||L[0]:null)};
+  const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planAt(shift.start):nextPlan():null)};
 }
 const noPlace=o=>o.q?.includes('場所')?'<i class="nf">場所を確かめる</i>':o.v&&!o.t?'<i class="nf">場所の記入なし</i>':''; // 車両があるのに、場所が空か、はっきり読めなかった人
 const planChips=({L,p})=>L.length>1?`<div class="chips">${L.map(q=>`<button data-a="plan" data-v="${q.id}" aria-pressed="${q===p}">${planWhen(q)}</button>`).join('')}</div>`:'';
@@ -1752,7 +1770,7 @@ function editHud(){
   $('einfo').textContent=n<3?'範囲の角を順にタップします。3か所以上必要です。':`${ha(polyArea(edit.poly))} ha　${edit.draft?'下書きです。角を指で動かして直します。':'角を動かすか、タップで足します。'}`;
   $('eundo').disabled=!edit.undo.length;$('eclear').disabled=!n;$('esave').disabled=n<3;dirty=true;refoot();
 }
-const refoot=()=>{const f=foot(),n=innerHeight<=520&&innerWidth>innerHeight?0:f.offsetHeight;if(Math.abs(parseFloat(document.documentElement.style.getPropertyValue('--barh'))-n)>1)resize()}; // 文章の行数が変わって下の画面の高さが変わったとき
+const refoot=settle; // 文章の行数が変わって下の画面の高さが変わったとき
 function drawEdit(){
   const p=edit.poly;if(!p.length)return;const Q=[];for(let i=0;i<p.length;i+=2)Q.push(toScr(p[i],p[i+1]));
   g.beginPath();Q.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));if(Q.length>2){g.closePath();g.fillStyle=K.editF;g.fill()}g.lineJoin='round';g.strokeStyle=K.onS;g.lineWidth=6;g.stroke();g.strokeStyle=K.txt;g.lineWidth=3;g.stroke();
@@ -2986,7 +3004,7 @@ function horizon(){ // 自分の位置から見える稜線を、近・中・遠
 function hidden(H,x,y,z){const k=x+','+y;let v=H.seen.get(k);if(v==null){const D=Math.hypot(x-H.x,y-H.y),t=(z-H.eye)/D;v=false;for(let d=50;d<D-50&&!v;d+=35){const e=elev(H.x+(x-H.x)*d/D,H.y+(y-H.y)*d/D);if(e!=null&&(e-H.eye)/d>t+.012)v=true}H.seen.set(k,v)}return v}
 const ends=M.lifts.filter(l=>l[0]&&l[1]!=='magic_carpet').flatMap(([n,,l])=>{const a=[l[0],l[1]],b=l.slice(-2),up=(elev(...b)??0)>(elev(...a)??0);return[[up?a:b,'乗り場'],[up?b:a,'降り場']].map(([p,w])=>({n:`${n} ${w}`,x:p[0],y:p[1]}))});
 function drawAR(){
-  const g=a2,W=innerWidth,Y=innerHeight,q=Math.min(2,devicePixelRatio||1);if(ac2.width!==Math.round(W*q)||ac2.height!==Math.round(Y*q)){ac2.width=Math.round(W*q);ac2.height=Math.round(Y*q)}
+  const g=a2,[W,Y]=sizeOf(),q=Math.min(2,devicePixelRatio||1);if(ac2.width!==Math.round(W*q)||ac2.height!==Math.round(Y*q)){ac2.width=Math.round(W*q);ac2.height=Math.round(Y*q)}
   g.setTransform(q,0,0,q,0,0);g.clearRect(0,0,W,Y);
   const real=!!ar.stream&&vid.videoWidth>0,vW=real?vid.videoWidth:W,vH=real?vid.videoHeight:Y,f=Math.max(vW,vH)/2/Math.tan(VIEW/2)*Math.max(W/vW,Y/vH);
   const cx=real?W/2:(free[0]+free[2])/2,cy=real?Y/2:(free[1]+free[3])/2,at=(E,N,U)=>{const v=cam3(E,N,U);return v[2]>.05*Math.hypot(...v)?[cx+f*v[0]/v[2],cy-f*v[1]/v[2]]:null};
