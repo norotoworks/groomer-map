@@ -285,7 +285,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 --glass:radial-gradient(130% 150% at 96% -20%,#1e1308,transparent 60%),linear-gradient(#0e0804,#060301);--l0:#0a0603;--li:#e3b587;--ls:#b28a62;--la:#e59f3f;--ll:rgba(214,152,92,.24);
 --tb:rgba(236,160,86,.09);--tl:rgba(226,158,92,.42);--tg:rgba(226,150,80,.13);--te:#ffd9ac;--lah:rgba(229,159,63,.55);--lat:rgba(229,159,63,.24);--lit:0 0 11px rgba(224,160,96,.2);--dk:rgba(255,180,110,.15);
 --g1:rgba(255,206,150,.5);--g2:rgba(236,160,86,.24);--g3:rgba(236,160,86,.1);--gb:rgba(255,212,160,.7);--gs:rgba(236,160,86,.26);--gr:rgba(190,110,50,.12)}
-html,body{background:var(--ch)}@media (display-mode:standalone),(display-mode:fullscreen){html,body{height:100vh;overflow:visible}html{overscroll-behavior:none}}
+html,body{background:var(--ch)}html.and,html.and body{overscroll-behavior:none}@media (display-mode:standalone),(display-mode:fullscreen){html,body{height:100vh;overflow:visible}html{overscroll-behavior:none}}
 
 /* 物理ボタン。--k0 がふつう、--k1 が押した時の絵。押した絵は、すき間の位置が動かないように、2px 下げて使う */
 :is(#start #sdemo,#start #snav button,#start .srow>*,#sheet #tabs button,#sheet #sclose,#sheet #sfind,#bar button,#ibar #iwx button,#ibar #inip,#ibar #igo,#ibar #iend button,#ibar #irow>*){--key:1;position:relative;border:0 solid transparent;border-image:var(--k0,var(--x-key)) 40 44 48 44 fill/20px 22px 24px 22px/5.5px 5px repeat;background:none;box-shadow:none;border-radius:11px;color:var(--ki);text-shadow:var(--kt);opacity:1;transition:transform .13s cubic-bezier(.3,1.5,.6,1)}
