@@ -40,6 +40,7 @@
 </header>
 
 <div id="stack">
+<div id="bleft" role="timer" hidden></div>
 <div id="alert" role="alert" hidden><button id="apic" aria-label="ゲートの写真を見る" hidden><img alt=""></button><div><strong id="atitle"></strong><span id="adist"></span> <span id="anote"></span></div><button id="aok">確認</button></div>
 <div id="aim" hidden><svg viewBox="0 0 24 24" id="aarrow"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><div><strong id="aname"></strong><span id="away"></span></div><button id="astop" aria-label="方向の案内をやめる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <div id="gap" hidden><p><strong id="gname"></strong><span id="glen"></span></p><div><button id="gyes" class="pri">つなぐ</button><button id="gno" aria-label="つながない"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
@@ -54,6 +55,7 @@
 <button id="power" hidden><svg viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.8a8 8 0 1 0 11 0"/></svg><span>シャット<br>ダウン</span></button>
 
 <button id="photo" aria-label="背景を航空写真にする" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3.5l9 4.8-9 4.8-9-4.8zM3.4 12.6L12 17.2l8.6-4.6M3.4 16.6L12 21.2l8.6-4.6"/></svg><span id="phl">写真</span></button>
+<button id="full" aria-label="地図を全画面にする" hidden><svg viewBox="0 0 24 24"><path class="o" d="M4 9.5V4h5.5M14.5 4H20v5.5M20 14.5V20h-5.5M9.5 20H4v-5.5"/><path class="i" d="M9.5 4v5.5H4M20 9.5h-5.5V4M14.5 20v-5.5H20M4 14.5h5.5V20"/></svg><span id="fll">全画面</span></button>
 
 <nav id="tools" aria-label="地図の操作">
   <button id="zin" aria-label="拡大"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -96,10 +98,11 @@
   </div>
   <button id="idue" hidden></button>
   <button id="irec" hidden></button>
+  <button id="ished" hidden><span>格納</span><b id="vshed"></b></button>
   <div id="iwx" role="group" aria-label="今日の天気" hidden></div>
   <div class="two" id="iplan"><button id="iduty">担当コース<b id="vduty"></b><small id="nduty"></small></button><button id="ireq">要請<b id="vreq"></b><small id="nreq"></small></button></div>
   <button id="inip" hidden><b>日報を書く</b><small id="vnip"></small></button>
-  <div class="trio"><button id="imeter"><span id="lmeter">アワメーター</span><b id="vmeter"></b></button><button id="ifuel">給油<b id="vfuel"></b></button><button id="itask">タスク一覧<b id="vtask"></b></button></div>
+  <div class="trio"><button id="imeter"><span id="lmeter">アワメーター</span><b id="vmeter"></b></button><button id="ifuel">給油<b id="vfuel"></b></button><button id="igar" hidden>格納<b id="vgar"></b></button><button id="itask">タスク一覧<b id="vtask"></b></button></div>
   <div id="iact"><button id="igo"></button><div class="two" id="iend" hidden><button id="irep"><b>日報に進む</b><small id="vrep"></small></button><button id="ifin"><b>終了</b><small>スタートに戻る</small></button></div><div id="irow"><button id="ihome" class="link" hidden>はじめに戻る</button><button id="iback" class="link"></button><button id="iradio" class="link">無線表</button><a id="isnow" class="btn link out" href="https://suite.snowsat.com/" target="_blank" rel="noopener noreferrer" draggable="false">SnowSat</a><button id="idemo" class="link" hidden>デモを終える</button></div></div>
 </section>
 
