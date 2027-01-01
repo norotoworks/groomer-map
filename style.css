@@ -415,8 +415,8 @@ button:where(#slcd button:not(.row,.link,.chk,.sw,.seg *,.danger,.pri,.ask)),.bt
 #bar{background:var(--chs);box-shadow:inset 0 1.5px 0 var(--h1),0 -3px 0 rgba(0,0,0,.7);gap:14px;padding:13px calc(var(--r) + 15px) calc(var(--b) + 11px) calc(var(--l) + 15px)}#bar button{min-height:84px}
 #bar #main{padding:7px 12px 10px;overflow:visible}#main strong{line-height:1.2}#main span{display:block;line-height:1.4}#bar #main.on{padding:8px 12px 24px}#main.on::after{inset:auto 9px 13px;height:9px;border-radius:0 0 6px 6px;opacity:.9}
 /* 地図の上のボタンと札は、暗いガラス。押せるものだけ、線が光る */
-:is(#tools button,#light,#photo,#full,#quick>*,#power,#tint,#over,#notice,#bleft,#aim,#gap,#rec){border-radius:10px;background-color:rgba(5,14,23,.9);box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 1px var(--h2)}[data-m=night] :is(#tools button,#light,#photo,#full,#quick>*,#power,#tint,#over,#notice,#bleft,#aim,#gap,#rec){background-color:rgba(14,9,4,.92)}
-:is(#tools button,#light,#photo,#full,#quick>*,#power,#tint){box-shadow:0 0 0 1px rgba(0,0,0,.5),var(--be)}#power{box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 0 0 1.4px var(--pink),inset 0 0 13px rgba(255,130,116,.16)}
+:is(#tools button,#light,#photo,#full,#quick>*,#power,#tint,#ns button,#over,#notice,#bleft,#aim,#gap,#rec){border-radius:10px;background-color:rgba(5,14,23,.9);box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 1px var(--h2)}[data-m=night] :is(#tools button,#light,#photo,#full,#quick>*,#power,#tint,#ns button,#over,#notice,#bleft,#aim,#gap,#rec){background-color:rgba(14,9,4,.92)}
+:is(#tools button,#light,#photo,#full,#quick>*,#power,#tint,#ns button){box-shadow:0 0 0 1px rgba(0,0,0,.5),var(--be)}#power{box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 0 0 1.4px var(--pink),inset 0 0 13px rgba(255,130,116,.16)}
 #tools button.on,#photo[aria-pressed=true]{background:var(--sel);color:var(--onsel);box-shadow:0 0 0 1px rgba(0,0,0,.5),var(--lit)}#rec{box-shadow:inset 0 0 0 2px var(--red)}#gap{box-shadow:inset 0 0 0 2px var(--warn)}
 :is(#notice,#aim,#gap,#over) button:not(.pri){border-radius:8px;background:var(--tb);box-shadow:var(--be)}:is(#gap,#rec) .pri{border-radius:8px;box-shadow:inset 0 0 0 1.4px rgba(255,196,186,.6)}#over{gap:4px;padding:4px}#over button{min-height:44px}
 /* ---------- 地図だけの画面の下の面 ---------- */
@@ -468,16 +468,12 @@ button:where(:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) button:not(.row,.link,.seg
 .wide #over{margin-right:calc(var(--r) + 80px)}.wide #tint{--sr:calc(var(--r) + 80px)}
 @media(orientation:landscape) and (max-height:340px){#alert:not([hidden])~:is(#tint,#over){display:none}}
 @media(max-width:340px){.wide #over #oname{grid-template-columns:12px minmax(0,1fr);gap:3px 6px;padding-inline:9px 6px;font-size:12.5px;letter-spacing:-.02em}.wide #oname i{width:12px}}
-/* ---------- 雪を落とさない所の標識と、すぐ横を走る間の札 ---------- */
-:root{--nsl:#fff;--nsw:#fff;--nsr:#e0261c;--nsf:#1d3a52}:root[data-m=night]{--nsl:#ecd0aa;--nsw:#dcb88c;--nsr:#a82c1c;--nsf:#2a1809}
-.nsi{flex:none;fill:none;stroke:none}.nsi .w{fill:var(--nsw)}.nsi .r,.nsi .f{fill:none;stroke:var(--nsr);stroke-width:3.2;stroke-linecap:round}.nsi .f{stroke:var(--nsf);stroke-width:1.9}
-#ns{display:flex;align-items:center;gap:11px;width:fit-content;margin:12px calc(var(--r) + 80px) 0 calc(var(--l) + 12px);padding:9px 15px 9px 10px;border-radius:10px;background:rgba(5,14,23,.94);box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 2.4px var(--nsl)}[data-m=night] #ns{background:rgba(14,9,4,.94)}
-#ns .nsi{width:44px;height:44px}#ns p{margin:0;min-width:0}#ns strong{display:block;font-size:20px;line-height:1.3}#ns bdi{display:inline-block}#ns span{display:block;font-size:15px;font-weight:600;line-height:1.35;color:var(--ls)}
-@media(max-height:620px){#ns{margin-right:calc(var(--r) + 144px);gap:9px;padding:7px 10px 7px 8px}#ns .nsi{width:36px;height:36px}#ns strong{font-size:18px}.wide #ns{margin-right:calc(var(--r) + 80px)}}
-@media(max-height:620px) and (max-width:340px){#ns{gap:7px;padding:7px 8px}#ns .nsi{width:30px;height:30px}#ns strong{font-size:15px}#ns span{font-size:13px}}
-@media(orientation:landscape) and (max-height:520px){#ns{margin-top:8px}}
-@media(orientation:landscape) and (max-height:340px){#ns{padding-block:5px}#ns .nsi{width:32px;height:32px}#ns strong{font-size:16px}#ns span{font-size:13px}}
-.nsb{display:flex;align-items:center;gap:14px}.nsb .nsi{width:62px;height:62px}.nsb p{margin:0}.nsb b{display:block;font-size:19px;line-height:1.35}
+/* ---------- 雪を落とさない所の標識と、押したときの説明 ---------- */
+:root{--nsw:#fff;--nsr:#e0261c;--nsf:#1d3a52}:root[data-m=night]{--nsw:#dcb88c;--nsr:#a82c1c;--nsf:#2a1809}
+.nsi{flex:none;fill:none;stroke:none}.nsi .w{fill:var(--nsw)}.nsi .r,.nsi .f{fill:none;stroke:var(--nsr);stroke-width:3.2;stroke-linecap:round}.nsi .f{stroke:var(--nsf);stroke-width:1.9}.nsi .c1,.nsi .c2{fill:none;stroke:var(--warn);stroke-width:2}.nsi .c2{stroke-width:1.4;stroke-dasharray:3 2.6}
+#ns{display:flex;width:fit-content;margin:12px 0 0 calc(var(--l) + 12px)}#ns[hidden]{display:none}#ns button{width:60px;height:60px;min-height:0;padding:0;display:grid;place-items:center}#ns .nsi{width:48px;height:48px}
+@media(max-height:620px){#ns{margin-top:8px}#ns button{width:52px;height:52px}#ns .nsi{width:42px;height:42px}}
+.nsb{display:flex;align-items:center;gap:14px}.nsb .nsi{width:62px;height:62px}.nsb p{margin:0;text-wrap:balance}.nsb b{display:block;font-size:19px;line-height:1.35}
 /* ---------- 計器盤ここまで ---------- */
 @media(max-height:740px),(max-width:374px){#quick{gap:6px}#quick>*{width:52px;padding-inline:0;font-size:12px}#qsnow{letter-spacing:-.04em}}
 @media(max-width:374px) and (max-height:520px){#qsnow{display:none}#nlist{max-height:98px}}
