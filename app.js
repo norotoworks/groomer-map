@@ -104,7 +104,7 @@ function buildC(){ // コース一覧。P:範囲の形 [輪,…]。登録した�
   for(const x of plus?.c||[])if(!base.some(c=>c.key===x.k)){if(x.L)base.push({...ofLines(x.k,x.n||x.k,x.L),way:true});else if(x.z&&set.zc)base.push(form(bare(x.k,x.n||x.k,areas[x.k]?.poly)))}
   for(const[key,a]of Object.entries(areas))if(!base.some(c=>c.key===key)&&base.length<250)base.push(a.lines?{...ofLines(key,a.name,a.lines),own:true,road:true}:{...form(bare(key,a.name,a.poly)),own:true});
   C=base.map((c,i)=>{const X=plusC(c.key),x=k=>X.find(x=>x[k]!=null)?.[k],r=own(RARE,c.key)?RARE[c.key]:[],w=cp[c.key]?.when||x('w')||r[0]||'day',u=x('u');
-    return{...c,i,total:0,done:0,dup:0,name:c.own?c.name:x('n')||c.name,slim:(own(SLIM,c.key)||!!c.way)&&!c.P,path:c.P?shape(c.P):c.line,when:own(WHEN,w)?w:'day',wh0:x('w')||r[0]||'day',n0:!!x('n')&&M.courses.some(m=>m[0]===c.key),goes:u?k=>u.includes(k):r[1]?k=>r[1].test(k):null,from:r[2]||'',early:(y=>y?.length&&y.every(k=>base.some(b=>b.key===k))?y:null)(x('y')),mate:x('m')||null,tip:x('t')||(own(SLIM,c.key)?SLIM[c.key]:''),wd:x('b')||null,full:x('f')||null,who:x('h')||'',near:x('e')||'',by:x('p')||(u?.length?u.map(k=>base.find(b=>b.key===k)).filter(Boolean).map(sname).join('、')+'の担当':r[3]||(r[2]?r[2]+'からの要請':''))}});for(const c of C)c.dir=dirOf(c);
+    return{...c,i,total:0,done:0,pr:[],name:c.own?c.name:x('n')||c.name,slim:(own(SLIM,c.key)||!!c.way)&&!c.P,path:c.P?shape(c.P):c.line,when:own(WHEN,w)?w:'day',wh0:x('w')||r[0]||'day',n0:!!x('n')&&M.courses.some(m=>m[0]===c.key),goes:u?k=>u.includes(k):r[1]?k=>r[1].test(k):null,from:r[2]||'',early:(y=>y?.length&&y.every(k=>base.some(b=>b.key===k))?y:null)(x('y')),mate:x('m')||null,tip:x('t')||(own(SLIM,c.key)?SLIM[c.key]:''),wd:x('b')||null,full:x('f')||null,who:x('h')||'',near:x('e')||'',by:x('p')||(u?.length?u.map(k=>base.find(b=>b.key===k)).filter(Boolean).map(sname).join('、')+'の担当':r[3]||(r[2]?r[2]+'からの要請':''))}});for(const c of C)c.dir=dirOf(c);
   const sp=[...SPOTS,...plus?.m||[]].map(s=>({...s,spot:true}));
   labels=[...sp,...(plus?.q||[]).filter(p=>p.x!=null).map(p=>({t:p.t,x:p.x,y:p.y,pl:true})),...C.map(c=>{const m=c.way&&c.main&&sp.some(s=>Math.hypot(s.x-c.mid[0],s.y-c.mid[1])<60)?along(c.main,c.len*.75):c.mid;return{c,x:m[0],y:m[1]}}),...M.lifts.filter(l=>l[0]).map(l=>{let d=0;for(let k=2;k<l[2].length;k+=2)d+=Math.hypot(l[2][k]-l[2][k-2],l[2][k+1]-l[2][k-1]);const m=along(l[2],d*.3);return{t:l[0],x:m[0],y:m[1],lift:true}})];
   layoutCourses();here=veh?courseAt(veh.x,veh.y):-1;ghosted();
@@ -139,9 +139,13 @@ const dirs=L=>DIR.map(([s,t,m],i)=>({i,s,t,m,L:L.filter(c=>(c.when==='snow'||c.w
   dirSub=(c,all)=>[lax(c)&&(all||cstat(c)!==3)?c.road?'夏道':WHEN[c.when]:'',c.by,all===true&&goesNow(c)&&!inDuty(c.key)?'今日の担当に合う所':''].filter(Boolean).map(x=>`<i>${esc(x)}</i>`).join('').replace(/^(.+)$/,'<br><small class="sub">$1</small>');
 const lax=c=>!!c.road||c.when!=='day',mineT=t=>t.type==='course'||t.type==='req'&&!!t.c&&C.some(c=>c.key===t.c&&lax(c)); // lax:入れた日だけ数えるコース（夏道は通り道、ほかは when の分）　mineT:そのコースを今日踏む、というタスクか
 const skipped=(c,D)=>lax(c)?!(D?D.includes(c.key):tasks.some(t=>t.c===c.key&&(t.type==='course'||t.type==='req'))):!!cp[c.key]?.skip,cstat=c=>shift?.stat[c.key]??(skipped(c)?3:0); // D:終えた記録の担当コース
-const fresh=c=>{const s=shift?.stat[c.key];return s!=null?s===0:!skipped(c)||worked(c)},loose=c=>c.when==='pass'||c.when==='all',worked=c=>!c.road&&!loose(c)&&c.when!=='other'&&c.done>=c.total*.2; // fresh:踏み始めたら「作業中」にするか。担当に入れずに踏んだ道は、2割を超えたら　loose:毎日踏むが、だれの担当でもない所
+const fresh=c=>{const s=shift?.stat[c.key];return s!=null?s===0:!skipped(c)||worked(c)},loose=c=>c.when==='pass'||c.when==='all',worked=c=>!c.road&&!loose(c)&&c.when!=='other'&&tally(c)[2]>=c.total*.2; // fresh:踏み始めたら「作業中」にするか。担当に入れずに踏んだ道は、2割を超えたら　loose:毎日踏むが、だれの担当でもない所
 const fullC=c=>cp[c.key]?.full||c.full||100,nearly=c=>fullC(c)<100&&pct(c)>=fullC(c); // nearly:100%にならないコースで、だいたい踏み終えたか
-const trod=c=>c.done>c.dup&&c.done-c.dup>=(c.slim?c.total*.2:c.z?Math.min(clamp(c.total*.025,80,240),c.total*.3):c.total*.025),pct=c=>c.total?clamp(Math.round(c.done/c.total*100),trod(c)?1:0,100):0; // trod:圧雪したとみるか。区切りの線で数えるコースは広さがまちまちなので、割合のほかに 0.05〜0.15 ha（幅5 mで100〜300 m）の間でも決める。両方の担当が踏む所（dup）だけを通ったときは、数に入れない
+/* 2つのコースの範囲が重なる所は、どちらの担当も踏める所。c.pr:{a,b:2つのコース,n:広さ,d:踏んだ分}
+   どちらかだけが今日の担当なら、そのコースの分にする。踏んでいない分は、相手が踏むこともあるので、広さに入れない。両方とも自分の担当の日だけは、全部を踏む分に入れる */
+let dutyAt=null;const onDuty=k=>dutyAt?dutyAt.includes(k):inDuty(k); // dutyAt:終えた記録を数え直すときの、その日の担当コース
+const tally=c=>{let num=c.done,den=c.total,cnt=c.done,low=0;for(const p of c.pr){const me=onDuty(c.key),it=onDuty(C[p.a===c.i?p.b:p.a].key);if(!me||it)cnt-=p.d;if(!me)low+=p.n*.25;if(it&&!me){num-=p.d;den-=p.n}else if(!it||!me)den-=p.n-p.d}return[num,den,cnt,low]}; // [踏んだ分, 踏む広さ, 「作業中」にするかを決める分, その下限]　low:重なる所の端の車線を踏むと、車両の幅とGPSのずれで、相手の範囲にも少しかかる。その分だけでは始めたことにしない
+const trod=c=>{const[,,n,low]=tally(c);return n>0&&n>=Math.max(low,c.slim?c.total*.2:c.z?Math.min(clamp(c.total*.025,80,240),c.total*.3):c.total*.025)},pct=c=>{const[n,d]=tally(c);return d>0?clamp(Math.round(n/d*100),trod(c)?1:0,100):0}; // trod:圧雪したとみるか。区切りの線で数えるコースは広さがまちまちなので、割合のほかに 0.05〜0.15 ha（幅5 mで100〜300 m）の間でも決める
 function pathOf(ls){const p=new Path2D();for(const l of ls){p.moveTo(l[0],l[1]);for(let i=2;i<l.length;i+=2)p.lineTo(l[i],l[i+1])}return p}
 function along(l,d){for(let i=2;i<l.length;i+=2){const dx=l[i]-l[i-2],dy=l[i+1]-l[i-1],s=Math.hypot(dx,dy);if(d<=s||i===l.length-2){const f=s?clamp(d/s,0,1):0;return[l[i-2]+dx*f,l[i-1]+dy*f,Math.atan2(dx,dy)]}d-=s}return[l[0],l[1],0]}
 function eachCell(ax,ay,bx,by,r,f){
@@ -154,7 +158,7 @@ function eachCell(ax,ay,bx,by,r,f){
   }
 }
 function layoutCourses(){
-  owner.fill(0);slimM.fill(0);also.clear();const best=new Float32Array(GW*GH).fill(1e9),near=L=>{const b=[1e9,1e9,-1e9,-1e9];for(const l of L)for(let k=0;k<l.length;k+=2){grow(b,l[k]-20,l[k+1]-20);grow(b,l[k]+20,l[k+1]+20)}slim.push(b)};
+  owner.fill(0);slimM.fill(0);also.clear();duos.clear();for(const c of C)c.pr=[];const best=new Float32Array(GW*GH).fill(1e9),near=L=>{const b=[1e9,1e9,-1e9,-1e9];for(const l of L)for(let k=0;k<l.length;k+=2){grow(b,l[k]-20,l[k+1]-20);grow(b,l[k]+20,l[k+1]+20)}slim.push(b)};
   slim=[];const line=(c,ok)=>{const r=c.slim?Math.max(8,cwid(c)/2):cwid(c)/2;if(c.slim)near(c.lines);for(const l of c.lines)for(let k=2;k<l.length;k+=2)eachCell(l[k-2],l[k-1],l[k],l[k+1],r,(n,e)=>{if(e<best[n]&&(!ok||ok(n))){best[n]=e;owner[n]=c.i+1}})};
   for(const c of C){c.total=0;if(!c.P&&!c.road&&!c.way)line(c)}
   const F=C.filter(c=>c.P).sort((a,b)=>!!b.z-!!a.z||!!a.pz-!!b.pz||areaC(b)-areaC(a)),B=F.some(c=>c.z)?owner.slice():null;for(const c of F)eachInside(c.P,n=>{const o=owner[n];if(o&&c.pz&&C[o-1].pz&&o!==c.i+1)also.set(n,o);owner[n]=c.i+1},!!c.z); // 自分で登録した範囲、追加データの範囲、区切りの線の順に使う。同じものどうしが重なったら、小さいほうにする。追加データの範囲どうしが重なった所は、両方の担当が踏む所なので、also に入れて両方で数える
@@ -165,23 +169,23 @@ function layoutCourses(){
   for(const c of C)for(const z of c.z||[])if(z.thin){near(z.p);eachInside(z.p,n=>{if(owner[n]===c.i+1)slimM[n]=1},true)}
   for(const h of plus?.h||[])eachInside(h.p,n=>{owner[n]=0;also.delete(n)},true); // 崖は、どのコースにも数えない
   for(let n=0;n<owner.length;n++)if(owner[n]){const c=C[owner[n]-1];c.total++;if(c.slim)slimM[n]=1}
-  for(const[n,o]of also)if(slimM[n]||owner[n]===o||!C[owner[n]-1]?.pz)also.delete(n);else C[o-1].total++;
+  for(const[n,o]of also)if(slimM[n]||owner[n]===o||!C[owner[n]-1]?.pz)also.delete(n);else{C[o-1].total++;const k=duoKey(n,o);let p=duos.get(k);if(!p){const a=Math.min(o,owner[n])-1,b=Math.max(o,owner[n])-1;duos.set(k,p={a,b,n:0,d:0});C[a].pr.push(p);C[b].pr.push(p)}p.n++}
   recover();
 }
-let cells=0,slim=[];const also=new Map(),slimC=new Set(); // slimM:細い道のマス。GPSのずれを見込んで、広めに数える　slim:細い道がある範囲　slimC:そのうち、走ったとみるマス
+let cells=0,slim=[];const also=new Map(),duos=new Map(),duoKey=(n,o)=>Math.min(o,owner[n])*1000+Math.max(o,owner[n]),slimC=new Set(); // slimM:細い道のマス。GPSのずれを見込んで、広めに数える　slim:細い道がある範囲　slimC:そのうち、走ったとみるマス
 function stamp(ax,ay,bx,by,w){
   if(ax<M.x0||ax>M.x1||ay<M.y0||ay>M.y1){extra+=Math.hypot(bx-ax,by-ay)*w;return}
-  eachCell(ax,ay,bx,by,w/2,n=>{if(!cov[n]){cov[n]=1;cells++;if(owner[n]&&!slimM[n]){C[owner[n]-1].done++;const o=also.get(n);if(o){C[o-1].done++;C[o-1].dup++;C[owner[n]-1].dup++}}}});
+  eachCell(ax,ay,bx,by,w/2,n=>{if(!cov[n]){cov[n]=1;cells++;if(owner[n]&&!slimM[n]){C[owner[n]-1].done++;const o=also.get(n);if(o){C[o-1].done++;duos.get(duoKey(n,o)).d++}}}});
   if(slim.some(b=>ax>b[0]&&ax<b[2]&&ay>b[1]&&ay<b[3]))eachCell(ax,ay,bx,by,13,n=>{if(slimM[n]&&owner[n]&&!slimC.has(n)){slimC.add(n);C[owner[n]-1].done++}});
 }
 function recover(){ // 記録した線から塗りつぶしと距離を計算し直す
-  cov.fill(0);slimC.clear();cells=0;dist=0;extra=0;trav=0;made=0;for(const c of C)c.done=c.dup=0;
+  cov.fill(0);slimC.clear();cells=0;dist=0;extra=0;trav=0;made=0;for(const c of C)c.done=0;for(const p of duos.values())p.d=0;
   for(const k of chunks)if(k.e)made+=lenOf(k.p);
   for(const k of chunks)for(let i=2;i<k.p.length;i+=2){if(k.g===0){trav+=Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1]);continue}stamp(k.p[i-2],k.p[i-1],k.p[i],k.p[i+1],k.w);dist+=Math.hypot(k.p[i]-k.p[i-2],k.p[i+1]-k.p[i-1])}
 }
 const area=()=>cells*CELL*CELL+extra;
 const cellAt=(x,y)=>{const i=Math.floor((x-M.x0)/CELL),j=Math.floor((y-M.y0)/CELL);return i<0||j<0||i>=GW||j>=GH?-1:j*GW+i};
-const courseAt=(x,y,was)=>{const n=cellAt(x,y);if(n<0)return-1;const o=owner[n]-1,a=(also.get(n)||0)-1;if(a<0)return o;const p=inDuty(C[o].key),q=inDuty(C[a].key);return p!==q?q?a:o:was===a?a:o}; // 両方の担当が踏む所は、今日の担当のほうを出す。どちらとも言えないときは、いままで走っていたほう（was）のままにする
+const courseAt=(x,y,was)=>{const n=cellAt(x,y);if(n<0)return-1;const o=owner[n]-1,a=(also.get(n)||0)-1;if(a<0)return o;const p=onDuty(C[o].key),q=onDuty(C[a].key);return p!==q?q?a:o:was===a?a:o}; // 両方の担当が踏む所は、今日の担当のほうを出す。どちらとも言えないときは、いままで走っていたほう（was）のままにする
 const dem=Uint16Array.from({length:M.demN**2},(()=>{const b=atob(M.dem);return(_,i)=>b.charCodeAt(2*i)|b.charCodeAt(2*i+1)<<8})());
 function elev(x,y){const n=M.demN,g=(M.x1-M.x0)/n,u=(x-M.x0)/g-.5,v=(M.y1-y)/g-.5,i=Math.floor(u),j=Math.floor(v);if(i<0||j<0||i>n-2||j>n-2)return null;const a=u-i,b=v-j,q=(J,I)=>dem[J*n+I]/10;return(q(j,i)*(1-a)+q(j,i+1)*a)*(1-b)+(q(j+1,i)*(1-a)+q(j+1,i+1)*a)*b}
 
@@ -2039,12 +2043,12 @@ function saveMend(){
 }
 function recount(s,ch){ // 線を直した記録の、距離、面積、コースの進み具合を数え直す。いま動いている作業の数は、あとで元に戻す
   const keep=chunks,bare=t=>t.replace(/（\d+%）$/,''),F=C.filter(c=>s.done.includes(cname(c))),was=new Set([...s.doing,...s.most||[]].map(bare)),E=(s.cars||[]).flatMap((c,v)=>(c.eng||[]).map(e=>({on:e.on,v}))).sort((a,b)=>a.on-b.on);
-  chunks=ch;recover();const crs=coursesBy(E,F,s.duty||[]),on=C.filter(c=>!F.includes(c)&&(trod(c)?!skipped(c,s.duty||[])||worked(c)||was.has(cname(c)):was.has(cname(c))&&!s.cov?.[c.key])),most=on.filter(nearly).map(withP),pass=passed(s.duty||[]),grp=passed(s.duty||[],'all');
+  dutyAt=s.duty||[];chunks=ch;recover();const crs=coursesBy(E,F,s.duty||[]),on=C.filter(c=>!F.includes(c)&&(trod(c)?!skipped(c,s.duty||[])||worked(c)||was.has(cname(c)):was.has(cname(c))&&!s.cov?.[c.key])),most=on.filter(nearly).map(withP),pass=passed(s.duty||[]),grp=passed(s.duty||[],'all');
   Object.assign(s,{dist,trav,area:area(),doing:[...on.filter(c=>!nearly(c)).map(withP),...s.doing.filter(t=>!C.some(c=>cname(c)===bare(t)))],cov:Object.fromEntries(C.filter(trod).map(c=>[c.key,pct(c)]))});
   if(most.length)s.most=most;else delete s.most;if(pass.length)s.pass=pass;else delete s.pass;if(grp.length)s.grp=grp;else delete s.grp;
   if(made>1)s.made=Math.round(made);else delete s.made;(s.cars||[]).forEach((c,v)=>{if(c.eng?.length)c.crs=crs[v]||[]});
   for(const t of s.tasks||[]){const c=t.type==='course'&&C.find(c=>cname(c)===t.title);if(c){t.pct=pct(c);if(!t.done&&nearly(c))t.near=1;else delete t.near}}
-  chunks=keep;recover();
+  dutyAt=null;chunks=keep;recover();
 }
 
 /* ---------- 過去の走行 ---------- */
