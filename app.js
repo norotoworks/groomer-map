@@ -890,9 +890,9 @@ function homeSheet(){
 }
 function goHome(){
   const s=shift,on=groom,z=[...zlog];aim=null;setGroom(false);closeChunk();const L=chunks,n=seq;
-  for(const k of L)db.delChunk(k.id);db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave();
+  for(const k of L)db.delChunk(k.id);db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave();putBack();layout();
   toast('はじめの画面に戻りました。始動の記録は消しました',()=>{ // 戻したのがまちがいなら、続きから始める
-    if(shift)return;closeSheet();shift=s;chunks=L;seq=n;zlog=z;zs=0;recover();saveShift();db.putChunks(L);layout();whole();upAs(set.hu);goLive();if(on)setGroom(true)});
+    if(shift)return;closeSheet();const p=s.pl&&plans.find(p=>p.id===s.pl);if(p&&!p.used)usePlan(p);shift=s;chunks=L;seq=n;zlog=z;zs=0;recover();saveShift();db.putChunks(L);layout();whole();upAs(set.hu);goLive();if(on)setGroom(true)});
 }
 function offSheet(){ // 走行中の画面からのシャットダウン
   const g=shedNow();sheet('シャットダウン',`${g?`<p class="shd"><span>格納</span><b>${esc(shedName(g))}</b></p>`:''}<p>${groom?'圧雪の記録も一緒に止めます。':''}押した時刻が日報に残ります。</p><button class="pri wide act" data-a="idle">終業のアイドルを始める<small>${mach.idle}分を数えて、止める時刻を知らせます</small></button><button class="wide act" data-a="off">いまエンジンを止める<small>休憩や給油で止めるとき</small></button>${oops()?'<button class="wide act" data-a="home">まちがえて始めた<small>始動を取り消して、はじめの画面に戻ります</small></button>':''}`,{short:true});
@@ -1224,8 +1224,8 @@ let big=false; // はじめの画面とアイドルの画面で、地図を全�
 $('full').onclick=()=>{unlock();const k=wholeAt===camKey();big=!big;if(big)loadRuns();layout();if(k||!big&&!shift)whole()}; // 全体を見ていたとき、はじめの画面に戻るときは、全体が入るように合わせ直す
 let scene='';const SCENE=['ebar','pbar','zbar','nbar','lbar','abar','ibar','start','top'],LCDS={start:'#scar>*,#splan>*,#smach .lcd>*',ibar:'#iring>*,#iside>*,#iplan>*,#ibar .trio>*'}; // 画面が替わったら、新しい画面の液晶を点灯させる
 function whole(){fit([-2300,-1850,2300,2350],14);wholeAt=camKey()}
-function begin(sure){ // sure:どちらの日の分で始めるかを、確かめてある
-  unlock();const e1=sure!==true&&early();if(e1){askDay(e1);return}autoPlan('go');const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
+function begin(pl){ // pl:配車表の担当で始めるかを、確かめてある。その配車表の id か、配車なしの空
+  unlock();const e=pl==null&&notYet();if(e){askDay(e);return}autoPlan();const t=Date.now();shift={id:'s'+t,start:t,...(pl?{pl}:{}),stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
   layout();whole();upAs(set.hu);goLive();navigator.storage?.persist?.().catch(()=>{});
   const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift===s&&oops())goHome()});
 }
@@ -1236,7 +1236,7 @@ async function finish(rep=true){ // rep:続けて日報を開く。false なら�
   act=null;aim=null;setGroom(false);closeChunk();shift.we??=eng().off;(shift.f??={}).name||=me();const s=summary();if(shift.demo){endDemo();next(s);return}
   saveFleet();hist.unshift(s);tasks=tasks.filter(t=>!t.done);for(const t of tasks)delete t.look;db.set('tasks',tasks);if(zg)endZ();await Promise.all([db.set('hist',hist),db.set('shift',null),saveZ()]);
   pins=pins.filter(p=>p.k!=='winch');db.set('pins',pins);
-  leave();autoPlan('end');next(s);setTimeout(weighNew,1500);
+  for(const p of plans)delete p.pre;savePlans();leave();autoPlan(true);next(s);setTimeout(weighNew,1500);
 }
 /* 日報の画面からの戻り道。エンジンを切ったあとはスタートへ、アイドル中と作業中は、ひとつ前の画面へ */
 const backTo=()=>!shift||parked()==='off'?'スタートに戻る':shift.idle?'アイドルに戻る':'作業に戻る';
@@ -1253,7 +1253,7 @@ const passed=(D,w='pass')=>C.filter(c=>c.when===w&&skipped(c,D)&&trod(c)&&(D||cs
 function summary(){const by=n=>C.filter(c=>cstat(c)===n&&!(n===1&&nearly(c))).map(c=>n===1?withP(c):cname(c)),most=C.filter(c=>cstat(c)===1&&nearly(c)).map(withP),pass=passed(),grp=passed(null,'all'),look=looks().filter(l=>l.r).map(l=>[cname(l.c),l.r[0],l.r[1]]);
   const I=shift.idle?[...shift.idles,{k:shift.idle.k,t:shift.idle.t,to:inow(),v:eng().v}]:shift.idles,last=hist.find(h=>!h.man)?.end||0,mt=m=>m.log.filter(e=>e.now&&e.t>last).map(({k,h})=>({k,h}));
   const ws=I.find(i=>i.k==='start')?.to??shift.start,we=shift.we??(running()?Date.now():eng().off),crs=coursesBy();
-  return{id:shift.id,start:shift.start,end:shift.we&&eng().off||Date.now(),ws,we:Math.max(ws,we),demo:!!shift.demo,
+  return{id:shift.id,...(shift.pl?{pl:shift.pl}:{}),start:shift.start,end:shift.we&&eng().off||Date.now(),ws,we:Math.max(ws,we),demo:!!shift.demo,
     cars:[...used().map(u=>{const m=car(u.v),E=legs(u.v),rd=u.was?.rd??u.was?.at;return{v:u.v,name:m.name,kind:kindOf(m),pre:preOf(m),side:sideOf(m),ww:m.ww,crs:crs[u.v]||[],eng:E,idles:I.filter(i=>i.v===u.v),run:runMs(E),m0:u.m0,m1:u.m1,...(!u.typed&&u.m0!=null&&u.m1==null&&E[0].on-rd>2*864e5?{rd}:{}),fuel:fuelOf(u.v),maint:mt(m),due:dues(1,m).map(d=>`${MK[d.k]}　${d.t}`)}}),
       ...fleet.filter(m=>!legs(m.id).length&&mt(m).length).map(m=>({name:m.name,eng:[],maint:mt(m)}))],
     dist,trav,...(made>1?{made:Math.round(made)}:{}),...(shift.mend?{mend:shift.mend}:{}),area:area(),done:[...by(2),...nameDone()],doing:by(1),...(most.length?{most}:{}),...(pass.length?{pass}:{}),...(grp.length?{grp}:{}),...(look.length?{look}:{}),memo:shift.memo,f:shift.f??={},stands:standList(),cov:Object.fromEntries(C.filter(trod).map(c=>[c.key,pct(c)])),
@@ -1531,19 +1531,20 @@ function readWords(){ // 読むときの候補にする言葉
   [...AB].forEach((x,i)=>{S.add(x);[...AB].slice(i+1).forEach((y,j)=>{S.add(x+y);S.add(`${x}-${y}`);[...AB].slice(i+j+2).forEach(z=>S.add(x+y+z))})}); // やまびこは、「A」「BC」のように字だけで書く日もある
   for(const k of[...Object.keys(set.words||{}),...Object.keys(set.say||{})])S.add(k);return[...S];
 }
-const startOf=p=>onDay(p.day,p.at?p.at.padStart(5,'0'):''),open1=p=>startOf(p)-(p.at?4*36e5:0),close1=p=>startOf(p)+(p.at?20:24)*36e5; // 出勤の4時間前から、その日の配車表として使う
-const planAt=t=>plans.filter(p=>open1(p)<=t&&t<close1(p)).sort((a,b)=>startOf(b)-startOf(a))[0];
-/* はじめの画面に出す配車表。車両と担当コースも、これを入れる。今日の分の作業を終えたら（休みの日と、始まりから8時間たったあとも）、読み込んである次の分に移る。次の分がなければ、今日の分のまま */
-const ranOn=p=>{const a=open1(p),z=close1(p);return hist.some(h=>!h.demo&&!h.man&&h.start>=a&&h.start<z&&planAt(h.start)===p)},spent=p=>p.me===-1||offAt(p,mine(p))||Date.now()>startOf(p)+(p.at?8:20)*36e5||ranOn(p);
+const startOf=p=>onDay(p.day,p.at?p.at.padStart(5,'0'):''),close1=p=>startOf(p)+(p.at?20:24)*36e5,ran1=h=>!h.demo&&!h.man,again=t=>{const d=new Date(t).setHours(0,0,0,0);return hist.some(h=>ran1(h)&&h.start<t&&h.end>=d)}; // again:その日に、もう走っているか
+const LEAD=4*36e5,open1=(p,t=Date.now())=>startOf(p)-(p.at?p.day===ymd(t)&&!again(t)?LEAD:36e5:0); // その日のはじめの出動は、出勤の4時間前から、その日の配車表で始める。前の日のうちと、同じ日の2回目からは、1時間前から。それより早ければ、配車のない出動とみて、次の分の車両とタスクを出さない
+const planAt=t=>plans.filter(p=>t<close1(p)&&t>=startOf(p)-LEAD&&open1(p,t)<=t).sort((a,b)=>startOf(b)-startOf(a))[0],planOf=s=>s.pl&&plans.find(p=>p.id===s.pl)||planAt(s.start); // s.pl:時間より早くても、この配車表の分だと本人が選んだもの
+/* はじめの画面に出す配車表。今日の分の作業を終えたら（休みの日と、始まりから8時間たったあとも）、読み込んである次の分に移る。次の分がなければ、今日の分のまま。車両と担当コースは、その分の時間が近づいてから入れる */
+const ranOn=p=>{const a=startOf(p)-LEAD,z=close1(p);return hist.some(h=>ran1(h)&&(h.pl===p.id||h.start>=a&&h.start<z&&planOf(h)===p))},spent=p=>p.me===-1||offAt(p,mine(p))||Date.now()>startOf(p)+(p.at?8:20)*36e5||ranOn(p);
 const nextPlan=()=>{const t=Date.now(),L=plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b));return L.find(p=>!spent(p))||L.at(-1)};
-const ahead=p=>!p.hold&&(hist.some(h=>!h.demo&&!h.man&&h.end>=today0())||plans.some(q=>q!==p&&q.day===ymd(Date.now())&&spent(q))); // 始まりの4時間前より早くても、次の分を入れてよいか。今日の分を終えたあとだけ
-const ripe=p=>!!p&&(shift?planAt(shift.start)===p:nextPlan()===p&&(open1(p)<=Date.now()||ahead(p))); // この配車表の車両と担当コースを、いま入れるか
+const ripe=p=>!!p&&(shift?planOf(shift)===p:nextPlan()===p&&open1(p)<=Date.now()); // この配車表の車両と担当コースを、いま入れるか
+const notYet=()=>{const t=Date.now(),p=canRead()&&nextPlan();return p&&p.me!=null&&p.day===ymd(t)&&!again(t)&&!spent(p)&&open1(p)>t&&(p.v||p.c?.length||isW(mine(p)))?p:null}; // 今日はじめての出動なのに、今日の配車表の時間より、ずっと早いとき
 const dayName=p=>p.day===ymd(Date.now())?'今日':p.day===ymd(onDay(ymd(Date.now()),'12:00')+864e5)?'明日':md(onDay(p.day,'12:00')),planWhen=p=>`${dayName(p)}${p.at?`　${p.at} 出勤`:''}`,mine=p=>p.rows[p.me];
 /* 配車表の出勤の時刻を、日報の勤務時間に入れる。f.ai:配車表から入れた時刻。手で直したり消したりした時刻は変えない */
 const inAt=p=>{const r=mine(p);return!p.at||!r||offAt(p,r)?'':p.at.padStart(5,'0')}; // 休みの半日に当たる時刻は入れない
 function planFor(s){ // その記録の勤務に当たる配車表。1枚の時刻は、その日のはじめの出動にだけ使う
   const O=(shift&&!shift.demo?[...hist,shift]:hist).filter(o=>o.id!==s.id&&!o.demo);if(s.man)return plans.filter(p=>p.day===s.day&&!O.some(o=>planAt(o.start)===p)).sort((a,b)=>startOf(a)-startOf(b))[0];
-  const p=planAt(s.start);return p&&!O.some(o=>o.start<s.start&&o.start>=open1(p))?p:null;
+  const p=s.pl?null:planAt(s.start);return p&&!O.some(o=>o.start<s.start&&planOf(o)===p)?p:null;
 }
 function clockIn(s){ // 変えたら true
   if(!canRead()||s.demo)return false;const f=s.f??={};if(f.in?f.in!==f.ai:f.ai)return false;
@@ -1555,7 +1556,7 @@ function clockAll(p){ // 配車表を入れたとき。作業中のものと、�
 /* 格納：作業のあとに、車両を入れる車庫。配車表の右の端に、車庫の名前の頭の1字で書いてある */
 const SHEDS=['上','北','柄'],shedName=(b,short)=>{ // 端末にある名前（コースとスタンド）から、頭の字が合うものを選ぶ。1つに決まらないときと、ほかの字は、推測で直さず、書いてあるまま出す
   if(!SHEDS.includes(b))return b||'';for(const L of[PLACE,stands().map(s=>s.n)]){const M=new Map();for(const n of L)if(n.startsWith(b)){const k=flat(n).replace(/車庫$/,'');if(!M.has(k)||/ノ/.test(n))M.set(k,n.replace(/車庫$/,''))}if(M.size)return M.size>1?b:[...M.values()][0]+(short?'':'車庫')}return b};
-const shedRow=()=>{const p=shift&&canRead()&&planAt(shift.start),r=p&&mine(p);return r&&!offAt(p,r)?r:null},shedNow=()=>shift?shedRow()?.b||shift.b||'':''; // 配車表に書いていない日は、自分で選んだもの（shift.b）
+const shedRow=()=>{const p=shift&&canRead()&&planOf(shift),r=p&&mine(p);return r&&!offAt(p,r)?r:null},shedNow=()=>shift?shedRow()?.b||shift.b||'':''; // 配車表に書いていない日は、自分で選んだもの（shift.b）
 const junk=(t,c)=>c<.65&&!/[ぁ-ヿ㐀-鿿]/.test(t)&&placeParts(t).every(q=>!q.n); // はっきり読めず、意味のある字が1つもないもの
 const sameCrew=(a,b)=>{const N=Math.max(a.rows.length,b.rows.length);return N>3&&a.rows.filter(r=>b.rows.some(q=>kin(q.n)===kin(r.n)&&q.v===r.v&&!q.k===!r.k)).length>=.8*N},twin=(p,q)=>q.id!==p.id&&q.day===p.day&&(q.at===p.at||(!q.at||!p.at)&&sameCrew(p,q)); // 同じ配車表を読み直したもの
 function splitShed(p){ // 39版までに読んだ配車表は、格納の字が場所の後ろに付いている。2人より多く付いていれば、分けて持つ
@@ -1570,21 +1571,24 @@ function shedSheet(){ // 自分の格納場所を選ぶ
 const planText=p=>{const r=mine(p);return p.me===-1?'自分の行はありません':offAt(p,r)?'休み':[p.v&&carNo(p.v),p.c?.length?nipGroups(p.c).map(g=>g.n).join('、')||p.c.map(kname).join('、'):placeName(r.t)].filter(Boolean).join('　')||'車両とコースの記入なし'};
 function planHud(){const p=canRead()&&nextPlan(),b=$('splan');b.hidden=!p;$('stext').hidden=!!p;$('sread').hidden=!canRead();dayHud();if(p)b.innerHTML=`<span>${dayName(p)}の担当${p.at&&!offAt(p,mine(p))?`　${p.at} 出勤`:''}${halfOf(mine(p))?`　${halfOf(mine(p))}`:''}${mine(p)?.b&&!offAt(p,mine(p))?`<i>格納 ${esc(shedName(mine(p).b,1))}</i>`:''}</span><b>${esc(planText(p))}</b>`}
 function usePlan(p){ // 車両と担当コースを入れる。作業中は、担当コースだけ。返すのは、知らせる文章と取り消し
-  const r=mine(p),rest=offAt(p,r),K=rest?[]:(p.c||[]).filter(known),was={tasks,cp:JSON.stringify(cp),stat:shift&&JSON.stringify(shift.stat),list:[...fleet],home,cur:mach.id,blank:fleet.find(m=>!m.name)},t=Date.now(),said=[],soon=!shift&&open1(p)>t,since=soon?Math.max(today0(),...hist.map(h=>!h.demo&&!h.man&&h.end||0)):today0();p.used=t;if(soon)p.pre={v:mach.id,tasks:structuredClone(tasks)};else delete p.pre;savePlans(); // soon:今日の分を終えて、次の日の分を先に入れる　p.pre:入れる前の車両とタスク。今日もう一度走るときに戻す
- 
+  const r=mine(p),rest=offAt(p,r),K=rest?[]:(p.c||[]).filter(known),was={tasks,cp:JSON.stringify(cp),stat:shift&&JSON.stringify(shift.stat),list:[...fleet],home,cur:mach.id,blank:fleet.find(m=>!m.name)},t=Date.now(),said=[],soon=!shift&&open1(p)>t,since=Math.max(today0(),...(shift?[]:hist.map(h=>ran1(h)&&h.end||0)));p.used=t;if(soon)p.pre={v:mach.id,tasks:structuredClone(tasks)};else delete p.pre;savePlans(); // soon:本人が選んで、時間より早く入れる　p.pre:入れる前の車両とタスク。始動を取り消したときに戻す
   if(p.v&&!rest&&!shift){const n=carNo(p.v);let m=fleet.find(x=>x.name===n);if(!m&&was.blank)(m=was.blank).name=n;if(!m){const{ge,o1,o2,idle}=mach;m={...MACH,id:'v'+t,name:n,at:t,ge,o1,o2,idle,log:[]};fleet=[...fleet,m]}mach=m;said.push(n)}
   if(K.length){tasks=tasks.filter(q=>q.type!=='course'||K.includes(q.c)||shift&&q.done||q.t>=since&&C.some(c=>c.key===q.c&&!c.road&&lax(c)));for(const k of K){if(!tasks.some(q=>q.type==='course'&&q.c===k))tasks.push({id:'t'+t+k,type:'course',c:k,t,done:null,...(C.some(c=>c.key===k&&(allIn(c,K)||c.mate?.some(q=>K.includes(q))))?{w:1}:{})});if(cp[k]?.skip)cp[k].skip=false;if(shift?.stat[k]===3)delete shift.stat[k]}joinWeek(onDay(p.day,'12:00'));said.push(K.length<3?K.map(kname).join('と'):`担当コース ${K.length}つ`)}else if(!rest&&isW(r)){tasks=tasks.filter(q=>q.type!=='course'||shift&&q.done||q.t>=since);said.push('ウインチ')} // 前の日の担当を残さない
   const put=()=>{if(shift)saveShift();saveKV('cp',cp);saveTasks();saveMach();layout()};put();
-  const D=soon?dayName(p)+'の':'';return[(said.length?`${D}配車表から、${said.join('と')}を入れました`:`${D}配車表を入れました`)+(r?.b&&!rest?`。格納は、${shedName(r.b)}です`:''),said.length?()=>{tasks=was.tasks;cp=JSON.parse(was.cp);if(shift&&was.stat)shift.stat=JSON.parse(was.stat);fleet=was.list;if(was.blank&&said[0]===was.blank.name)was.blank.name='';home=was.home;if(!shift)mach=car(was.cur);if(soon){delete p.used;delete p.pre;p.hold=1;savePlans()}put()}:null]; // soon のときに取り消すと、その日になってから入れる
+  return[(said.length?`配車表から、${said.join('と')}を入れました`:'配車表を入れました')+(r?.b&&!rest?`。格納は、${shedName(r.b)}です`:''),said.length?()=>{tasks=was.tasks;cp=JSON.parse(was.cp);if(shift&&was.stat)shift.stat=JSON.parse(was.stat);fleet=was.list;if(was.blank&&said[0]===was.blank.name)was.blank.name='';home=was.home;if(!shift)mach=car(was.cur);put()}:null];
 }
-function autoPlan(how){ // その日になったら、または今日の分を終えたら、始める前に入れる　how:'go' は始動の直前で、その日の分だけ。'end' は作業を終えた直後で、知らせは出さない
-  if(!canRead()||shift||still())return;const p=nextPlan();if(p&&!p.used&&p.me!=null&&ripe(p)&&(how!=='go'||open1(p)<=Date.now())){const[m,u]=usePlan(p);if(u&&how!=='end')toast(m,u)}else planHud();
+function autoPlan(mute){ // 出勤の時間が近づいたら、始める前に入れる　mute:作業を終えた直後は、知らせを出さない
+  if(!canRead()||shift||still())return;const p=nextPlan();if(p&&!p.used&&p.me!=null&&ripe(p)){const[m,u]=usePlan(p);if(u&&!mute)toast(m,u)}else planHud();
 }
-const early=()=>canRead()?plans.find(p=>p.used&&p.pre&&open1(p)>Date.now()):null; // 先に入れてある、次の日の分
-function askDay(p){ // 次の日の分が入っているのに、今日もう一度走るとき。どちらの分の記録にするかを、始める前に確かめる
-  const q=p.pre,T=q.tasks.filter(t=>t.type==='course').map(t=>t.c),d=dayName(p);
-  sheet('どちらの分で始めますか？',`<p>いまは、${d}の担当が入っています。今日もう一度走るときは、今日の分に戻して始めてください。</p><button class="pri wide" data-a="back">今日の分で始める<small>${esc([cn(car(q.v)),T.length?nipGroups(T).map(g=>g.n).join('、')||T.map(kname).join('、'):''].filter(Boolean).join('　'))}</small></button><button class="wide" data-a="go">${d}の分で始める<small>${esc(planText(p))}</small></button>`,{short:true});
-  act=a=>{closeSheet();if(a==='back'){mach=car(q.v);tasks=[...q.tasks,...tasks.filter(t=>t.type!=='course'&&!q.tasks.some(o=>o.id===t.id))];delete p.used;delete p.pre;saveTasks();saveMach();savePlans()}begin(true)}; // 戻したときは、終えたあとに、次の日の分をまた入れる
+function askDay(p){ // 今日の配車表の時間より、ずっと早く始めるとき。配車のない出動なのか、配車表の時刻が違うのかは分からないので、確かめる
+  sheet('どちらで始めますか？',`<p>今日の配車表は、<b>${esc(p.at)} 出勤</b>です。その時間より早いので、どちらの分で始めるかを選んでください。</p><button class="pri wide" data-a="plan">配車表の担当で始める<small>${esc(planText(p))}</small></button><button class="wide" data-a="none">配車なしで始める<small>${esc(cn(mach))}</small></button>`,{short:true});
+  act=a=>{closeSheet();if(a==='plan')usePlan(p);begin(a==='plan'?p.id:'')};
+}
+function putBack(old){ // 時間より早く入れた車両とタスクを、入れる前に戻す　old:49版までは、今日の分を終えると次の日の分を先に入れていたので、はじめに開いたときに戻す
+  const t=Date.now(),l=old&&hist.find(ran1),v=l?.cars?.filter(c=>c.v&&c.eng?.length).sort((a,b)=>b.eng.at(-1).on-a.eng.at(-1).on)[0]?.v;let n=0;
+  for(const p of plans){const q=p.pre;if(!q)continue;delete p.pre;n=1;if(open1(p)<=t||ranOn(p))continue;
+    mach=car(fleet.some(m=>m.id===v)?v:q.v);tasks=[...q.tasks.filter(o=>!l||o.type!=='course'||!(o.t>=l.end)),...tasks.filter(o=>o.type!=='course'&&!q.tasks.some(x=>x.id===o.id))];delete p.used}
+  if(n){savePlans();saveTasks();saveMach()}
 }
 setInterval(()=>{if($('sheet').hidden)autoPlan()},30000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('sheet').hidden)autoPlan()});
 async function readFiles(say){ // say:取り込んだ割合
@@ -1671,9 +1675,9 @@ function planSheet(p,keep){ // 確かめて、直して、入れる
     if(a==='crs')crsSheet(r.t&&!NONE.test(flat(r.t))?`「${r.t}」のコース`:'担当コース',p.c||[],K=>{p.c=K;const w=flat(r.t);if(w&&!NONE.test(w)&&String(lookWord(w))!==String(K)){(set.words??={})[w]=K;saveKV('set',set)}planSheet(p)});
     if(a==='del'){if(!sure){sure=true;b.textContent='もう一度押すと消えます';return}plans=plans.filter(q=>q.id!==p.id);savePlans();db.set('pic-'+p.id,null);if(shift&&clockIn(shift))saveShift();closeSheet();layout();toast('配車表を消しました')}
     if(a==='ok'){if($('wca'))setCar($('wca').value);if(p.me==null){sayTo('自分の行を選んでください。');$('wme').scrollIntoView({block:'center'});return}const t=Date.now();if(close1(p)<=t){sayTo('過ぎた日付です。日付と出勤の時刻を確かめてください。');$('wday').scrollIntoView({block:'center'});return}
-      const{pic,vague,hand,nb,dim,...o}=p;delete o.used;for(const q of plans)if(twin(p,q))db.set('pic-'+q.id,null);plans=[o,...plans.filter(q=>q.id!==p.id&&!twin(p,q))].sort((a,b)=>startOf(b)-startOf(a));for(const q of plans.splice(14))db.set('pic-'+q.id,null);savePlans();clockAll(o);
+      const{pic,vague,hand,nb,dim,...o}=p;delete o.used;for(const q of plans)if(twin(p,q)){db.set('pic-'+q.id,null);if(shift?.pl===q.id){shift.pl=o.id;saveShift()}if(hist.some(h=>h.pl===q.id)){for(const h of hist)if(h.pl===q.id)h.pl=o.id;saveKV('hist',hist)}}plans=[o,...plans.filter(q=>q.id!==p.id&&!twin(p,q))].sort((a,b)=>startOf(b)-startOf(a));for(const q of plans.splice(14))db.set('pic-'+q.id,null);savePlans();clockAll(o);
       if(fresh&&pic)pic.toBlob(async b=>{if(b)db.set('pic-'+o.id,await b.arrayBuffer())},'image/jpeg',.75);closeSheet();
-      if(ripe(o)){const[m,u]=usePlan(o);toast(m+(shift&&o.v&&carNo(o.v)!==mach.name?`。車両は${cn(mach)}のままです`:''),u)}else{layout();toast(`${dayName(o)}の配車表を入れました${(o.v||o.c?.length)&&startOf(o)>t?`。${dayName(o)==='明日'?'今日の作業を終える':dayName(o)==='今日'?'次に始める前になる':'その日になる'}と、車両と担当コースが変わります`:''}`)}}
+      if(ripe(o)){const[m,u]=usePlan(o);toast(m+(shift&&o.v&&carNo(o.v)!==mach.name?`。車両は${cn(mach)}のままです`:''),u)}else{layout();toast(`${dayName(o)}の配車表を入れました${(o.v||o.c?.length)&&startOf(o)>t?`。${{今日:'出勤の時間が近づく',明日:'明日になる'}[dayName(o)]||'その日になる'}と、車両と担当コースが変わります`:''}`)}}
   };
 }
 function saySheet(L,back){ // 略語の呼び名を決める。空にすると、書いてあるまま出す
@@ -1702,7 +1706,7 @@ const norm=s=>String(s).normalize('NFKC').toLowerCase();
 const team=s=>{const t=String(s||'').normalize('NFKC').replace(/^[【\[(〔]|[】\])〕:：]$/g,'').trim().slice(0,20);return/^[0-9a-z]{1,2}$/i.test(t)?t+'班':t}; // 「1」や「A」だけなら「班」をつける
 const teamAt=g=>!g?9:/隊長/.test(g)?-1:/パトロール/.test(g)?2:/会社|社員|本社|事務所/.test(g)?3:/班$/.test(g)?0:1; // 隊長、班、そのほか、パトロール、会社の順に並べる
 function radioPlan(){ // 無線表に車両と場所を出す配車表 p と、選べる表 L。作業中は、始動したときの表を使い、前の日に読んだ次の表を今日の配車と取り違えないようにする
-  const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planAt(shift.start):nextPlan():null)};
+  const t=Date.now(),L=canRead()?plans.filter(p=>t<close1(p)).sort((a,b)=>startOf(a)-startOf(b)):[];return{L,p:L.find(p=>p.id===rp)||(L.length?shift?planOf(shift):nextPlan():null)};
 }
 const noPlace=o=>o.q?.includes('場所')?'<i class="nf">場所を<wbr>確かめる</i>':o.v&&!o.t?'<i class="nf">場所の<wbr>記入なし</i>':''; // 車両があるのに、場所が空か、はっきり読めなかった人
 const planChips=({L,p})=>L.length>1?`<div class="chips">${L.map(q=>`<button data-a="plan" data-v="${q.id}" aria-pressed="${q===p}">${planWhen(q)}</button>`).join('')}</div>`:'';
@@ -2775,7 +2779,7 @@ function nipGroups(K){ // [{n:日報に書く名前,k:[コース]}]
   return[...G].map(([b,L])=>{const S=uniq(L.map(x=>x.l)).sort(),D=letters(b);return{n:L.some(x=>x.own)?b:L.every(x=>x.l)?D.length&&D.every(l=>S.includes(l))?b:b+S.join('・'):L.length>1?b:L[0].n,k:L.map(x=>x.k)}});
 }
 const dutyOf=s=>(s.tasks||[]).filter(t=>t.type==='course'&&!t.w).map(t=>({...t,c:t.c||(s.duty||[]).find(k=>kname(k)===t.title)||keyOf(t.title)})); // 前の版の記録には、コースの名前だけが入っている
-const isW=r=>!!r&&!offDay(r)&&placeParts(r.t).some(q=>WINCH.test(q.w)),winchDay=s=>{const p=!s.demo&&planAt(s.start);return!!p&&!offAt(p,mine(p))&&isW(mine(p))}; // ウインチの班の日は、担当を配車表から決められない。踏んだコースで埋めずに空けておき、本人に選んでもらう
+const isW=r=>!!r&&!offDay(r)&&placeParts(r.t).some(q=>WINCH.test(q.w)),winchDay=s=>{const p=!s.demo&&planOf(s);return!!p&&!offAt(p,mine(p))&&isW(mine(p))}; // ウインチの班の日は、担当を配車表から決められない。踏んだコースで埋めずに空けておき、本人に選んでもらう
 function dutyText(s,c){ // c:車両。1回の出動で乗り換えた日は、その担当を踏んだ車両に書く
   const T=dutyOf(s),L=pairs([s]).map(x=>x.c),G=nipGroups(T.map(t=>t.c)),on=(q,g)=>(q.crs||[]).some(n=>g.k.includes(keyOf(n)));
   if(!G.length&&winchDay(s))return'';if(!G.length)return nipGroups((c.crs??[...s.grp||[],...s.done,...s.most||[],...s.doing,...s.pass||[]].map(t=>t.replace(/（\d+%）$/,''))).map(keyOf)).map(g=>g.n).join('、'); // 担当を選んでいない日は、踏んだコース
@@ -2965,7 +2969,7 @@ function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは
     if(['same','wadd','wdel','req','ck','call','cd'].includes(a)){save();again()}
   };
 }
-const VER=49; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
+const VER=50; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
 const newer=async()=>{try{const n=Math.max(0,...(await caches.keys()).map(k=>+(/^assetsu-(\d+)$/.exec(k)?.[1]||0)));return n>VER?n:0}catch(e){return 0}}; // もう届いていて、次に開いた時に入れ替わる版
 function setTab(keep){
   const sw=(a,v,n)=>`<button class="sw" role="switch" data-a="${a}" aria-checked="${v}" aria-label="${n}"></button>`;
@@ -3353,7 +3357,7 @@ async function turnEW(){
   pinMe();buildC();if(plans.filter(splitShed).length)savePlans();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
   if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();upAs(set.hu);goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
-  else{layout();whole();autoPlan();setTimeout(weighNew,4000);hello()}
+  else{putBack(true);layout();whole();autoPlan();setTimeout(weighNew,4000);hello()}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller,reg=()=>sw?.register('sw.js').catch(()=>{});if(document.readyState==='complete')reg();else addEventListener('load',reg,{once:true}); // 圏外の用意は、画面とアイコンの絵が届いてから始める
     sw?.addEventListener('controllerchange',()=>{if(had&&!shift&&!still()&&$('sheet').hidden)location.reload()}); // 始める前の画面にいるときだけ、新しい版に切り替える
