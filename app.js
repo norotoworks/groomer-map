@@ -82,7 +82,7 @@ function zoneC(){if(!zone||!set.zc)return{};const R=SN.ranges(zone.z,snow.L,snow
 const placed=p=>(n=>n?`踏む範囲と道 ${n}か所`:'')(p.c.filter(c=>c.z||c.L).length)+(p.n?.length?`${p.c.length?'、':''}雪を落とさない所 ${p.n.length}か所`:''),plusC=k=>plus?plus.c.filter(x=>x.k===k):[];
 const zsig=R=>Object.entries(R).map(([k,Z])=>k+Z.map(z=>zone.z.indexOf(z))).join()+(zone?.t||'')+(set.zc?plus?.t||'':'');let zs0=''; // 範囲に使う、SnowSatの区切りの線 {コース:[線,…]}
 const TOP={シュナイダーコース:[[-660,1307,-.969,.248]],チャレンジコース:[[-782,1571,-1,0]],湯の峰ゲレンデ:[[197,343,.417,.909],[382,258,.721,.693],[484,152,.851,.525]],水無ゲレンデAコース:[[78,500,1,0]],'水無ゲレンデA（通路）':[[78,500,-1,0]],やまびこゲレンデBコース:[[1842,-1270,-1,0]]}, // コースの中の、圧雪しない所との境目。点と、圧雪しない側への向き。圧雪している人に確かめた。シュナイダーは尾根の下、チャレンジは平らな所の先、湯の峰は閉鎖された上の斜面を入れない。水無Aは、通路と斜面の境目。やまびこBは、道路より下が非圧雪
-  STEEP=/^(シュナイダー|チャレンジ|やまびこゲレンデB)/; // 境目の先の、圧雪しない斜面も点線で出すコース
+  STEEP=/^(シュナイダー|チャレンジ|やまびこゲレンデB)/; // 境目の先の、圧雪しない斜面も破線で出すコース
 const YU=[[300,262],[430,450]]; // 湯の峰の区切り。線の番号が違っていても、場所で見分ける
 function halves(ls,[x,y,u,v]){ // 線を、境目より上と下に分ける
   const o=[[],[]],d=(a,b)=>(a-x)*u+(b-y)*v;for(const l of ls){let s=d(l[0],l[1])>0?1:0,c=[l[0],l[1]];for(let i=2;i<l.length;i+=2){const a=d(l[i-2],l[i-1]),b=d(l[i],l[i+1]);if((b>0?1:0)!==s){const t=a/(a-b),X=l[i-2]+t*(l[i]-l[i-2]),Y=l[i-1]+t*(l[i+1]-l[i-1]);o[s].push([...c,X,Y]);c=[X,Y];s=1-s}c.push(l[i],l[i+1])}o[s].push(c)}return o;
@@ -95,13 +95,14 @@ function buildC(){ // コース一覧。P:範囲の形 [輪,…]。登録した�
   };
   const R=zoneC(),form=c=>{const X=set.zc?plusC(c.key).filter(x=>x.z).map(x=>x.z):[],Z=X.length?X:R[c.key]?.map(z=>own(TOP,c.key)?TOP[c.key].reduce((q,t)=>SN.clip(q,t),z):z);if(c.poly)return{...c,P:[c.poly],alt:Z?X.length?2:1:0};if(!Z)return c; // alt:登録した範囲を消すと、区切りの線に戻る
     return{...c,z:Z,pz:!!X.length,P:Z.flatMap(z=>z.p),wide:Z.reduce((s,z)=>s+z.w*z.a,0)/Z.reduce((s,z)=>s+z.a,0),mid:c.mid&&Z.some(z=>SN.within(z,c.mid[0],c.mid[1]))?c.mid:[...Z.reduce((a,b)=>b.a>a.a?b:a).m,0]}};zs0=zsig(R);
-  const base=M.courses.map(([key,,lines])=>{const[a,b]=STEEP.test(key)?halves(lines,TOP[key][0]):[lines];return form({...ofLines(key,key,a),poly:areas[key]?.poly,...(b?{low:pathOf(b)}:{})})}), // low:圧雪しない下部の線
+  const own1=(k,L)=>plusC(k).find(x=>x.L)?.L||L; // 追加データに線が入っている道は、その線を使う（となりのコースまで届くように、端を延ばしたもの）
+  const base=M.courses.map(([key,,L])=>{const lines=own1(key,L),[a,b]=STEEP.test(key)?halves(lines,TOP[key][0]):[lines];return form({...ofLines(key,key,a),poly:areas[key]?.poly,...(b?{low:b}:{})})}), // low:圧雪しない下部の線
     bare=(key,name,poly)=>({key,name,lines:[],main:null,mid:poly&&center(poly),len:0,poly});
   const mine=Object.entries(areas).filter(([k,a])=>k[0]==='a'&&a.poly).map(([,a])=>({p:[a.poly]})),had=Z=>{let n=0,m=0; // had:地図にないコースを、自分の範囲としてもう登録してあるか（6割より広く重なるか）
     for(const z of mine.length?Z:[]){const s=Math.sqrt(z.a*50);for(let x=z.b[0]+s/2;x<z.b[2];x+=s)for(let y=z.b[1]+s/2;y<z.b[3];y+=s)if(SN.within(z,x,y)){n++;if(mine.some(q=>SN.within(q,x,y)))m++}}return m>n*.6};
   for(const key of SN.add)if(R[key]&&!had(R[key]))base.push(form(bare(key,key,areas[key]?.poly)));
   const same=l=>Object.values(areas).some(a=>{let n=0,m=0;if(a.lines)for(let i=0;i<l.length;i+=2){n++;if(a.lines.some(q=>onLine(q,l[i],l[i+1])?.e<15))m++}return n&&m>n*.6}); // 同じ道を、自分で夏道に登録してあるか
-  for(const[key,L]of M.ways)if(!same(L[0]))base.push({...ofLines(key,own(WNAME,key)?WNAME[key]:key,L),way:true});
+  for(const[key,L]of M.ways)if(!same(L[0]))base.push({...ofLines(key,own(WNAME,key)?WNAME[key]:key,own1(key,L)),way:true});
   for(const x of plus?.c||[])if(!base.some(c=>c.key===x.k)){if(x.L)base.push({...ofLines(x.k,x.n||x.k,x.L),way:true});else if(x.z&&set.zc)base.push(form(bare(x.k,x.n||x.k,areas[x.k]?.poly)))}
   for(const[key,a]of Object.entries(areas))if(!base.some(c=>c.key===key)&&base.length<250)base.push(a.lines?{...ofLines(key,a.name,a.lines),own:true,road:true}:{...form(bare(key,a.name,a.poly)),own:true});
   C=base.map((c,i)=>{const X=plusC(c.key),x=k=>X.find(x=>x[k]!=null)?.[k],r=own(RARE,c.key)?RARE[c.key]:[],w=cp[c.key]?.when||x('w')||r[0]||'day',u=x('u');
@@ -121,6 +122,21 @@ function belt(k,w){ // 線のコースを幅 w の帯にしたときの、ふち
     for(const q of Q.slice(1)){const h=Math.max(1,Math.ceil(Math.hypot(q[0]-a[0],q[1]-a[1])/(r/2))),z=a;for(let j=1;j<=h;j++){const b=[z[0]+(q[0]-z[0])*j/h,z[1]+(q[1]-z[1])*j/h],i1=inn(...b);
       if(i1!==i0){let u=a,v=b;for(let t=0;t<8;t++){const m=[(u[0]+v[0])/2,(u[1]+v[1])/2];if(inn(...m)===i0)u=m;else v=m}i0?p.moveTo(...v):p.lineTo(...u)}if(!i1)p.lineTo(...b);i0=i1;a=b}a=q}}
   belts.set(k.path,{w,p});return p}
+const seams=new WeakMap();
+function lowOf(L){ // 圧雪しない斜面の破線。どれかのコースの範囲に入る所は、途切れて見えないように引かない
+  let r=seams.get(L);if(r)return r;const R=[];for(const l of L){let q=null;for(let i=2;i<l.length;i+=2){const x=l[i-2],y=l[i-1],X=l[i]-x,Y=l[i+1]-y,h=Math.max(1,Math.ceil(Math.hypot(X,Y)/3));for(let j=0;j<h;j++){const n=cellAt(x+X*(j+.5)/h,y+Y*(j+.5)/h);if(n>=0&&owner[n]){q=null;continue}if(!q)R.push(q=[x+X*j/h,y+Y*j/h]);q.push(x+X*(j+1)/h,y+Y*(j+1)/h)}}}
+  const Q=R.filter(q=>lenOf(q)>40);r=pathOf(Q);r.n=Q.length; // コースのあいだに残る短い切れ端も引かない
+  seams.set(L,r);return r}
+let outP=null,outC=null;const outer=()=>outC===C?outP:(outC=C,outP=C.some(k=>k.z)?lowOf([M.area]):pathOf([M.area])); // スキー場の外周の破線。範囲どうしの境目を点線にしたので、コースを横切る所は引かない
+function seamOf(k){ // 範囲のふちを、外に面した所 o と、ほかのコースに接する所 s:[{j:相手,d:重なっている,p}] に分ける。同じコースの中の継ぎ目は、どちらにも入れない
+  let r=seams.get(k.path);if(r)return r;const me=k.i+1,o=new Path2D(),S=new Map(),D=2.2,at=(x,y)=>{const n=cellAt(x,y);return n<0?[0,0]:[owner[n],also.get(n)||0]},has=(a,i)=>a[0]===i||a[1]===i;
+  const kind=(x,y,u,v)=>{const a=at(x+v*D,y-u*D),b=at(x-v*D,y+u*D),A=has(a,me),B=has(b,me);if(A&&B)return'-';const q=A?b:B?a:a[0]?a:b,t=q[0];if(!t)return'';const c=C[t-1];if(!c.P&&(c.road||!c.lines.some(l=>onLine(l,x,y)?.e<cwid(c)/2+1.5)))return'';return t+(has(A?a:b,t)?'d':'')}; // 両側 2.2 m のマスの持ち主で見分ける
+  for(const p of k.P){const L=[],n=p.length;for(let i=0;i<n;i+=2){const x=p[i],y=p[i+1],X=p[(i+2)%n]-x,Y=p[(i+3)%n]-y,l=Math.hypot(X,Y);if(l<.01)continue;const h=Math.ceil(l/3);for(let j=0;j<h;j++)L.push({a:[x+X*j/h,y+Y*j/h],b:[x+X*(j+1)/h,y+Y*(j+1)/h],l:l/h,e:j===h-1,k:kind(x+X*(j+.5)/h,y+Y*(j+.5)/h,X/l,Y/l)})}
+    if(L.length<2)continue;const z=L.findIndex((q,i)=>q.k!==L.at(i-1).k);if(z>0)L.push(...L.splice(0,z));
+    const R=[];for(const q of L){const t=R.at(-1);if(t?.k===q.k){t.q.push(q);t.l+=q.l}else R.push({k:q.k,l:q.l,q:[q]})}
+    for(let i=0;i<R.length;i++){const a=R.at(i-1),b=R[(i+1)%R.length];if(R.length>2&&R[i].l<7&&a.k===b.k)R[i].k=a.k} // 短い途切れは、前後にそろえる
+    let was=null;for(const t of R){if(t.k==='-'){was=null;continue}let P=o;if(t.k){let s=S.get(t.k);if(!s)S.set(t.k,s={j:parseInt(t.k)-1,d:t.k.endsWith('d'),p:new Path2D()});P=s.p}if(was!==P)P.moveTo(...t.q[0].a);t.q.forEach((q,i)=>{if(q.e||i===t.q.length-1)P.lineTo(...q.b)});was=P}}
+  seams.set(k.path,r={o,s:[...S.values()]});return r}
 function polyArea(p){let a=0;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2)a+=p[j]*p[i+1]-p[i]*p[j+1];return Math.abs(a/2)}
 function center(p){let x=0,y=0,a=0;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const k=p[j]*p[i+1]-p[i]*p[j+1];a+=k;x+=(p[j]+p[i])*k;y+=(p[j+1]+p[i+1])*k}return Math.abs(a)<1?[p[0],p[1],0]:[x/3/a,y/3/a,0]}
 function eachInside(P,f,odd){ // 範囲 [輪,…] の内側のマス。巻き数で判定するので、囲む線が交わっても抜けない　odd:区切りの線。内側の輪は、抜けている所とみる
@@ -403,9 +419,9 @@ function checkPins(){
 
 /* ---------- 昼と夜の表示 ---------- */
 const PAL={ // way:全画面の地図に重ねる線の色（1本目は ghost と同じ）　z:雪面が下がった所から上がった所まで7段階　n:積雪の少ない所から多い所まで5段階　nq:目安の所の斜線　none,under,ta:作業中の地図に積雪の色を敷くときの、値のない所の色、下に敷く暗い面、色の濃さ（確かな所、目安の所）　ns:雪を落とさない所の、×と縁、地、標識の丸、輪、結晶
-  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skipF:'rgba(180,200,218,.1)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'#5fe3a1',way:['#5fe3a1','#ffb45e','#d3a6ff'],lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#ffdc52',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',ns:['#fff','rgba(8,12,18,.66)','#fff','#e0261c','#1d3a52'],onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],n:['#6b2323','#b52b2b','#ff3d33','#2fdc3c','#3d57ff','#ffd223','#aa7f2a'],nq:'rgba(196,210,224,.62)',none:'rgba(158,172,186,.2)',under:'rgba(12,18,27,.56)',ta:[.6,.38],photo:{under:'rgba(12,18,27,.42)',ta:[.52,.36],mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
+  day:{bg:'#101a25',snow:'#e6eef4',rib:'#a9bece',edge:'#74899c',c1:'rgba(196,212,226,.3)',c2:'rgba(196,212,226,.14)',bound:'rgba(196,212,226,.4)',link:'rgba(150,176,200,.26)',road:'rgba(226,200,152,.62)',road0:'rgba(226,200,152,.34)',skip:'rgba(180,200,218,.5)',done:'rgba(206,222,234,.6)',doing:'rgba(112,166,208,.58)',todo:'rgba(104,142,174,.44)',poly:'rgba(214,230,242,.75)',duty:'#ff8d80',ghost:'#5fe3a1',way:['#5fe3a1','#ffb45e','#d3a6ff'],lift:'rgba(5,10,16,.9)',dark:'#0a121b',pyl:'#ffdc52',trav:'rgba(255,226,150,.75)',halo:'rgba(8,14,21,.86)',txt:'#f4f8fb',txt2:'#b8cad8',txt3:'#cfdce6',warn:'#ffc833',warnF:'rgba(255,200,51,.1)',mark:'#9fdcff',ns:['#fff','rgba(8,12,18,.66)','#fff','#e0261c','#1d3a52'],onW:'#1b1500',onS:'#12202e',red:'#d42f2b',off:'#76899a',beam:'rgba(255,244,208,.45)',beam0:'rgba(255,244,208,0)',accF:'rgba(238,245,250,.1)',acc:'rgba(238,245,250,.45)',editF:'rgba(255,141,128,.28)',sky0:'#0a121b',sky1:'#34526d',m2:'#3d6180',m1:'#284660',m0:'#1a3043',ridge:'rgba(222,235,245,.55)',tag:'rgba(13,21,30,.92)',tag2:'rgba(13,21,30,.74)',tint:'#3f586e',mul:'#d8dde2',z:['rgba(240,132,52,.96)','rgba(240,138,60,.76)','rgba(240,150,84,.5)','rgba(176,190,204,.26)','rgba(94,178,226,.5)','rgba(79,179,230,.76)','rgba(74,182,240,.96)'],n:['#6b2323','#b52b2b','#ff3d33','#2fdc3c','#3d57ff','#ffd223','#aa7f2a'],nq:'rgba(196,210,224,.62)',none:'rgba(158,172,186,.2)',under:'rgba(12,18,27,.56)',ta:[.6,.38],photo:{under:'rgba(12,18,27,.42)',ta:[.52,.36],mul:'#a4aeb8',done:'rgba(226,237,246,.5)',doing:'rgba(150,204,244,.42)',todo:'rgba(140,186,222,.3)',lift:'rgba(238,244,250,.8)'}},
   // 夜は青い光を使わず、面を暗くする。索道の線と支柱は、暗い地図でも見えるように明るい線で描く
-  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skipF:'rgba(180,136,96,.08)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'#a3b04a',way:['#a3b04a','#c8502e','#ecd5b0'],lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#f0b464',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',ns:['#ecd0aa','rgba(5,3,2,.66)','#dcb88c','#a82c1c','#2a1809'],onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],n:['#421613','#73211b','#b03a2c','#3f8a38','#3f4c9e','#b8922e','#6f5322'],nq:'rgba(184,144,106,.62)',none:'rgba(168,138,108,.13)',under:'rgba(9,7,4,.56)',ta:[.68,.42],photo:{under:'rgba(9,7,4,.44)',ta:[.62,.4],tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
+  night:{bg:'#0b0805',snow:'#a98660',rib:'#7a5d40',edge:'#4a3623',c1:'rgba(200,150,100,.2)',c2:'rgba(200,150,100,.09)',bound:'rgba(200,150,100,.3)',link:'rgba(180,130,84,.16)',road:'rgba(190,132,76,.5)',road0:'rgba(190,132,76,.26)',skip:'rgba(180,136,96,.36)',done:'rgba(166,130,92,.5)',doing:'rgba(160,100,52,.46)',todo:'rgba(134,90,52,.34)',poly:'rgba(200,156,108,.6)',duty:'#dd5f45',ghost:'#a3b04a',way:['#a3b04a','#c8502e','#ecd5b0'],lift:'rgba(214,154,92,.55)',dark:'#050302',pyl:'#f0b464',trav:'rgba(206,146,84,.65)',halo:'rgba(6,4,2,.9)',txt:'#dfb083',txt2:'#ab835b',txt3:'#8d6b4a',warn:'#dd9230',warnF:'rgba(221,146,48,.08)',mark:'#d9b592',ns:['#ecd0aa','rgba(5,3,2,.66)','#dcb88c','#a82c1c','#2a1809'],onW:'#120a02',onS:'#140d06',red:'#a8382a',off:'#6b5440',car:'#dfb083',beam:'rgba(255,186,110,.2)',beam0:'rgba(255,186,110,0)',accF:'rgba(223,176,131,.07)',acc:'rgba(223,176,131,.35)',editF:'rgba(221,95,69,.26)',sky0:'#060403',sky1:'#2b1d12',m2:'#3a291b',m1:'#271b12',m0:'#18100a',ridge:'rgba(200,150,100,.5)',tag:'rgba(12,8,5,.92)',tag2:'rgba(12,8,5,.76)',tint:'#6b4c30',mul:'#6e6259',z:['rgba(207,68,44,.96)','rgba(207,74,52,.74)','rgba(200,84,62,.46)','rgba(168,132,98,.2)','rgba(154,162,58,.44)','rgba(154,162,58,.72)','rgba(160,170,56,.96)'],n:['#421613','#73211b','#b03a2c','#3f8a38','#3f4c9e','#b8922e','#6f5322'],nq:'rgba(184,144,106,.62)',none:'rgba(168,138,108,.13)',under:'rgba(9,7,4,.56)',ta:[.68,.42],photo:{under:'rgba(9,7,4,.44)',ta:[.62,.4],tint:'#7a4f28',mul:'#5c4a3a',done:'rgba(190,146,100,.5)',doing:'rgba(184,116,60,.44)',todo:'rgba(160,106,60,.32)',lift:'rgba(214,154,92,.7)'}}};
 let K=PAL.day,night=false;
 const LAT=36.9235*Math.PI/180,LON=138.4466; // 野沢温泉。日の出と日の入りの計算に使う
 function sunAlt(t){ // 太陽の高さ（度）
@@ -468,7 +484,7 @@ function reliefOf(p){ // 地形の陰影を、配色に合わせて染める
   if(relief.p===p)return relief.c;const c=document.createElement('canvas'),x=c.getContext('2d');c.width=terrain.width;c.height=terrain.height;x.drawImage(terrain,0,0);
   for(const[op,col]of[['color',p.tint],['multiply',p.mul]]){x.globalCompositeOperation=op;x.fillStyle=col;x.fillRect(0,0,c.width,c.height)}relief.p=p;return relief.c=c;
 }
-const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),areaP=pathOf([M.area]),linkP=pathOf(M.links),roadP=pathOf(M.roads),liftP=pathOf(M.lifts.map(l=>l[2]));
+const contours=M.contours.map(([z,ls])=>[z,pathOf(ls)]),linkP=pathOf(M.links),roadP=pathOf(M.roads),liftP=pathOf(M.lifts.map(l=>l[2]));
 const FOOT=['ebar','pbar','zbar','nbar','lbar','abar','ibar','bar','start'],foot=()=>FOOT.map($).find(e=>!e.hidden)||$('bar');
 /* 画面の大きさは、画面いっぱいに置いた地図の大きさで測る（下のバーと同じ基準になる）。iPhoneでは、開いた直後などに、知らせ（resize）が来ないまま、または知らせのあとから、高さが変わることがある。
    そこで、大きさが変わっていないかを自分でも見て、ずれていたら合わせ直す */
@@ -525,25 +541,29 @@ function render(){
   c.lineJoin=c.lineCap='round';const u=1/cam.s;
   if(!shot)for(const[z,p]of contours){const big=z%100===0;if(!big&&cam.s<.16)continue;c.lineWidth=(big?1.1:.7)*u;c.strokeStyle=big?K.c1:K.c2;c.stroke(p)}
   if(!shot&&terrain.width){const T=M.terrain,f=T*.3;for(const[x,y]of[[1,0],[-1,0],[0,1],[0,-1]]){if(!(x>0?V[0]<f-T:x?V[2]>T-f:y>0?V[1]<f-T:V[3]>T-f))continue;const q=c.createLinearGradient(-T*x,-T*y,(f-T)*x,(f-T)*y);q.addColorStop(0,K.bg);q.addColorStop(1,K.bg+'00');c.fillStyle=q;c.fillRect(x<0?T-f:-T-9,y<0?T-f:-T-9,x?f+9:2*T+18,y?f+9:2*T+18)}} // 地形の端を、地の色になじませる。全画面で引いて見たときに、切れ目の線が出ないように
-  c.lineWidth=1.2*u;c.setLineDash([7*u,6*u]);c.strokeStyle=K.bound;c.stroke(areaP);c.setLineDash([]);
-  c.strokeStyle=K.link;c.lineWidth=Math.max(10,3*u);c.stroke(linkP);
+  c.lineWidth=1.2*u;c.setLineDash([7*u,6*u]);c.strokeStyle=K.bound;c.stroke(outer());c.setLineDash([]);
+  if(!C.some(k=>k.z)){c.strokeStyle=K.link;c.lineWidth=Math.max(10,3*u);c.stroke(linkP)} // コースをつなぐ道の目安。区切りの線があれば、実際の範囲でつながっているので出さない
   if(cam.s>=.3&&!pick?.map){c.strokeStyle=K.road0;c.lineWidth=1.3*u;c.stroke(roadP)} // 夏の地図にある道は、寄ったときだけ細く出す
   const mine=new Set(tasks.filter(t=>!t.done&&mineT(t)).map(t=>t.c));
   const sn=tintOf(),lane=k=>k.road,W=k=>Math.max(cwid(k),6*u); // sn:積雪の色を敷くとき、その中身　lane:道として描くもの（登録した夏道）　W:帯の幅。縮めた地図でも見えるようにする
-  const inGap=(k,f)=>{const b=k.bb??=boundsOf(k),m=W(k);if(b[0]>V[2]+m||b[2]<V[0]-m||b[1]>V[3]+m||b[3]<V[1]-m)return;c.save();for(const q of C)if(q.P&&cstat(q)!==3){const a=q.bb??=boundsOf(q);if(a[0]>b[2]+m||a[2]<b[0]-m||a[1]>b[3]+m||a[3]<b[1]-m)continue;const p=new Path2D();p.rect(b[0]-2*m,b[1]-2*m,b[2]-b[0]+4*m,b[3]-b[1]+4*m);p.addPath(q.path);c.clip(p,'evenodd')}f();c.restore()}; // 帯が、つながる先のコースの範囲に入る所は、色が二重にならないように切る
-  const rim=(k,st,px)=>{const duty=mine.has(k.key)&&!past;c.globalAlpha=duty||st===3?1:clamp((px-4.5)/8,0,1);if(sn&&duty){c.lineWidth=5.6*u;c.strokeStyle=K.halo;c.stroke(k.P?k.path:belt(k,W(k)))}c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:st===3&&k.z?K.skip:K.poly;c.stroke(k.P?k.path:belt(k,W(k)));c.globalAlpha=1};
-  const one=k=>{const st=cstat(k),w=Math.max(cwid(k),4*u);if(k.low&&!k.poly){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.low);c.setLineDash([])}c.lineWidth=w;const duty=mine.has(k.key)&&!past;
+  const inGap=(k,f)=>{const b=k.bb??=boundsOf(k),m=W(k);if(b[0]>V[2]+m||b[2]<V[0]-m||b[1]>V[3]+m||b[3]<V[1]-m)return;c.save();for(const q of C)if(q.P){const a=q.bb??=boundsOf(q);if(a[0]>b[2]+m||a[2]<b[0]-m||a[1]>b[3]+m||a[3]<b[1]-m)continue;const p=new Path2D();p.rect(b[0]-2*m,b[1]-2*m,b[2]-b[0]+4*m,b[3]-b[1]+4*m);p.addPath(q.path);c.clip(p,'evenodd')}f();c.restore()}; // 帯が、つながる先のコースの範囲に入る所は、色が二重にならないように切る
+  const strip=k=>!k.P&&!k.road&&(k.way||plain(k)||!!B0),B0=C.some(k=>k.z),off=(k,st)=>st===3&&!loose(k); // strip:線だけでも、範囲のコースと同じ見た目の帯で描くもの　off:今日は踏まない所。少し薄くする
+  const rim=(k,st,px)=>{const duty=mine.has(k.key)&&!past,E=k.P?seamOf(k):{o:belt(k,W(k)),s:[]},A=clamp((px-3)/6,0,1);c.globalAlpha=duty?1:off(k,st)?A*.7:A;if(sn&&duty){c.lineWidth=5.6*u;c.strokeStyle=K.halo;c.stroke(E.o)}c.lineWidth=(duty?3:1.4)*u;c.strokeStyle=duty?K.duty:K.poly;c.stroke(E.o);
+    for(const{j,d,p}of E.s){const q=C[j],dj=mine.has(q.key)&&!past;if(q.P&&!d&&(dj!==duty?dj:j<k.i))continue; // となりのコースとの境目は、点線を1本だけ引く。今日の担当の側を優先する
+      if(!duty)c.globalAlpha=A;for(const[w,g,h]of sn&&duty?[[7,8,K.halo],[3.6,8,K.duty]]:[duty?[3.6,8,K.duty]:[2.4,6.5,K.poly]]){c.setLineDash([.1*u,g*u]);c.lineWidth=w*u;c.strokeStyle=h;c.stroke(p)}c.setLineDash([])}
+    c.globalAlpha=1};
+  const one=k=>{const st=cstat(k),w=Math.max(cwid(k),4*u);if(k.low&&!k.poly){c.setLineDash([9*u,7*u]);c.lineWidth=1.7*u;c.strokeStyle=K.skip;c.stroke(lowOf(k.low));c.setLineDash([])}c.lineWidth=w;const duty=mine.has(k.key)&&!past;
     if(lane(k)){c.lineWidth=w+2.4*u;c.strokeStyle=K.halo;c.stroke(k.path);c.lineWidth=w;c.strokeStyle=st===2?X.done:st===1?X.doing:K.road;c.stroke(k.path)}
-    else if(k.P){const px=k.z?k.wide*cam.s:99;c.fillStyle=st===3?K.skipF:sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path,rule(k)); // px:区切りの線の形の、画面での幅。縮めた地図で細くなる所は、同じ色で太らせ、縁取りは寄るにつれて出す
-      if(px<4.5&&!duty&&st!==3){c.lineWidth=(4.5-px)*u;c.strokeStyle=c.fillStyle;c.stroke(k.path)}
-      if(!sn)rim(k,st,px);return}
-    else if(plain(k)){inGap(k,()=>{c.lineWidth=W(k);c.strokeStyle=sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path);if(!sn)rim(k,st,W(k)*cam.s)});return}
+    else if(k.P){const px=k.z?k.wide*cam.s:99;c.globalAlpha=off(k,st)&&!sn?.5:1;c.fillStyle=sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.fill(k.path,rule(k)); // px:区切りの線の形の、画面での幅。縮めた地図で細くなる所は、同じ色で太らせ、縁取りは寄るにつれて出す
+      if(px<4.5&&!duty){c.lineWidth=(4.5-px)*u;c.strokeStyle=c.fillStyle;c.stroke(k.path)}
+      c.globalAlpha=1;if(!sn)rim(k,st,px);return}
+    else if(strip(k)){inGap(k,()=>{c.globalAlpha=off(k,st)&&!sn?.5:1;c.lineWidth=W(k);c.strokeStyle=sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path);c.globalAlpha=1;if(!sn)rim(k,st,W(k)*cam.s)});return}
     else if(st===3){c.setLineDash([3*u,7*u]);c.lineWidth=2*u;c.strokeStyle=K.skip;c.stroke(k.path);c.setLineDash([]);return}
     else{c.strokeStyle=sn?K.none:st===2?X.done:st===1?X.doing:X.todo;c.stroke(k.path)}
     if(duty&&!sn)mid(k)},mid=k=>{c.lineWidth=2.6*u;c.strokeStyle=K.duty;c.setLineDash([9*u,7*u]);c.stroke(k.path);c.setLineDash([])};
   if(deep)drawDeep(c,u);else if(!sn)C.forEach(one);else{ // コース、積雪の色、道、縁取りの順に重ねる
     for(const k of C)if(!lane(k))one(k);drawTint(c,u,sn,X);for(const k of C)if(lane(k)&&!sn.T.has(k.key))one(k);
-    for(const k of C)if(k.P&&!lane(k))rim(k,cstat(k),k.z?k.wide*cam.s:99);else if(plain(k))inGap(k,()=>rim(k,cstat(k),W(k)*cam.s));else if(mine.has(k.key)&&!k.P&&!k.road)mid(k)}
+    for(const k of C)if(k.P&&!lane(k))rim(k,cstat(k),k.z?k.wide*cam.s:99);else if(strip(k))inGap(k,()=>rim(k,cstat(k),W(k)*cam.s));else if(mine.has(k.key)&&!k.P&&!k.road)mid(k)}
   const hit=k=>k.bb[0]<V[2]&&k.bb[2]>V[0]&&k.bb[1]<V[3]&&k.bb[3]>V[1];
   if(!past&&!pick&&!deep)(onMap()?shown():ghost?[ghost]:[]).forEach((r,i)=>guide(c,r.ch.filter(hit),V,K.way[i]));
   if(past?.z?.R)drawZ(c);else if(past){const L=past.ch.filter(k=>{k.n=upTo(k,past.T);return hit(k)});guide(c,L.filter(k=>k.n*2<k.p.length).map(k=>k.n>1?{g:k.g,w:k.w,p:k.p.slice(k.n*2-2)}:k),V); // これから走る所は、細い線で先に見せる
@@ -1307,7 +1327,7 @@ function courseTab(keep){
   :c.road?`<div class="fld"><span>夏道の長さ</span><strong>${len1(c.lines.reduce((m,l)=>m+lenOf(l),0))}</strong></div><div class="fld"><span>道の幅</span>${stepper('cw',cwid(c),'m')}</div><p>ふだんは通り道として扱います。担当コースに選んだ日だけ、残りのコースに数えます。</p>${c.own?'<button class="danger wide" data-a="unarea">夏道の登録を消す</button>':''}`
   :`<div class="fld"><span>コースの幅<small>範囲を登録するまでの仮の幅です</small></span>${stepper('cw',cwid(c),'m')}</div><button data-a="area" data-v="${c.i}">圧雪範囲を登録</button>`}
   ${GATES.filter(o=>o.c===c.key).map(o=>`<button class="gbtn" data-a="gate" data-v="${o.id}">${o.pic?`<img src="${o.pic}" alt="">`:'<em>門</em>'}<span>ゲートの写真と場所<small>${o.pic?'雪に埋もれると見えません':'写真は、まだ入っていません'}</small></span></button>`).join('')}
-  ${c.low&&!c.poly?'<p>点線の所は、圧雪しない所として範囲に入れていません。境目が違うときは、範囲を登録すると、その形で数えます。</p>':''}
+  ${c.low&&!c.poly&&lowOf(c.low).n?'<p>地図の破線の所は、圧雪しない斜面として、範囲に入れていません。境目が違うときは、範囲を登録すると、その形で数えます。</p>':''}
   ${H.length?`<div><span>過去の圧雪（車庫を出てからの流れ）</span><ul class="mini">${H.map(h=>`<li><button data-a="past" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${h.cov[c.key]}%</b></button></li>`).join('')}</ul></div>`:''}
   ${(L=>L.length?`<div><span>もらった線</span><ul class="mini">${L.map(l=>`<li><button data-a="ln" data-v="${lines.indexOf(l)}">${esc(l.n)}</button></li>`).join('')}</ul></div>`:'')(o?lines.filter(l=>groupsOn(l.ch).some(g=>g.k.includes(c.key))).slice(0,8):[])}
   ${(Z=>Z.length?`<div><span>雪面の高さ（前の日との差の目安）</span><ul class="mini">${Z.map(h=>{const[d,e]=h.z[c.key];return`<li><button data-a="hz" data-v="${hist.indexOf(h)}">${md(h.start)}<b>${cmt(r5(d))} cm</b><small>${zword(d,e)}</small></button></li>`}).join('')}</ul></div>`:'')(o?hist.filter(h=>h.z?.[c.key]).slice(0,5):[])}
@@ -2914,7 +2934,7 @@ function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは
     if(['same','wadd','wdel','req','ck','call','cd'].includes(a)){save();again()}
   };
 }
-const VER=47; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
+const VER=48; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
 const newer=async()=>{try{const n=Math.max(0,...(await caches.keys()).map(k=>+(/^assetsu-(\d+)$/.exec(k)?.[1]||0)));return n>VER?n:0}catch(e){return 0}}; // もう届いていて、次に開いた時に入れ替わる版
 function setTab(keep){
   const sw=(a,v,n)=>`<button class="sw" role="switch" data-a="${a}" aria-checked="${v}" aria-label="${n}"></button>`;
