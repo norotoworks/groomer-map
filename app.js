@@ -323,12 +323,24 @@ function saveZ(){if(!shift||shift.demo||zlog.length===zs)return;zs=zlog.length;r
 setInterval(saveZ,60000);
 
 /* ---------- 測位 ---------- */
+/* 進む向き。iPhoneが出す向き（f.h）は、ゆっくり走っている間に大きく外れることがあり、外れたことも分からない。位置はなめらかに出るので、数メートル前にいた所から見た向きで決める */
+function headBy(v,f){ // v.tr:少し前までにいた所　v.bk:バックで走った長さ　v.ok:走った線から向きを決めたことがある
+  const T=v.tr??=[],l=T.at(-1);if(f.acc>60)return;
+  const d=l?Math.hypot(f.x-l[0],f.y-l[1]):0,s=l?(f.t-l[2])/1000:0;
+  if(!l||s>20||s<0||d>60){v.tr=[[f.x,f.y,f.t]];v.bk=0;if((!v.ok||d>60)&&f.h!=null&&f.v>.6)v.h=f.h;return} // 走り出しと、測位が長く途切れたあとは、そこから見直す
+  const by=(x,y)=>{for(const q of T){q[0]+=x;q[1]+=y}l[2]=f.t};
+  if(f.v<.5){by(f.x-l[0],f.y-l[1]);return} // 止まっている間の測位のゆれでは、向きを変えない
+  if(d>Math.min(f.v*s*1.6+4,9*s+6)){const m=f.v*s*(v.bk?-1:1);by(f.x-l[0]-Math.sin(v.h)*m,f.y-l[1]-Math.cos(v.h)*m)} // 測位が横に飛んだ分は、前にいた所も一緒にずらす
+  T.push([f.x,f.y,f.t]);if(T.length>90)T.shift();
+  const L=clamp(f.acc*.7,3.5,15);let i=T.length-2;while(i>=0&&Math.hypot(f.x-T[i][0],f.y-T[i][1])<L)i--;if(i<0)return;
+  const c=Math.atan2(f.x-T[i][0],f.y-T[i][1]);if(!v.ok){v.h=c;v.ok=true;return}
+  let e=wrap(c-v.h);if(Math.abs(e)>2){v.bk=(v.bk||0)+d*(f.v>2?2:1);if(v.bk>25){v.h=c;v.bk=0;return}e=wrap(e+Math.PI)}else v.bk=0; // 後ろ向きに動き出したら、まずはバックとみて、車体の向きはそのままにする。長く続いたら、その場で向きを変えたとみる
+  v.h=wrap(v.h+e*Math.min(.9,(1-Math.exp(-d/3))*(1+Math.abs(e))));
+}
 function feed(f){ // f:{x,y,acc,v,h,t,z:高度,za:高さの誤差}
   const old=veh;gps=f;geoErr='';
-  if(!veh)veh={x:f.x,y:f.y,h:f.h??0,dx:f.x,dy:f.y,dh:f.h??0,ax:f.x,ay:f.y};
-  veh.x=f.x;veh.y=f.y;
-  if(f.h!=null&&f.v>.6)veh.h=f.h;
-  else{const mx=f.x-veh.ax,my=f.y-veh.ay;if(Math.hypot(mx,my)>4){veh.h=Math.atan2(mx,my);veh.ax=f.x;veh.ay=f.y}}
+  if(!veh)veh={x:f.x,y:f.y,h:f.h??0,dx:f.x,dy:f.y,dh:f.h??0};
+  veh.x=f.x;veh.y=f.y;headBy(veh,f);
   if(!old){cam.x=f.x;cam.y=f.y}
   if(shift){
     const gap=lastPt?(f.t-lastPt.t)/1000:0,jump=lastPt?Math.hypot(f.x-lastPt.x,f.y-lastPt.y):0;
@@ -678,14 +690,17 @@ function picture(m,px,ok){ // px: 1m あたりの画素数。半分ずつ縮め�
   x.globalCompositeOperation='destination-in';x.drawImage(c,0,0);return p.v[key]=o;
 }
 const turn=(a,b,f)=>{let d=(b-a)%(2*Math.PI);if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;return a+d*f};
-let last=0;
+let last=0,spin=false; // spin:地図の向きを、進む向きに合わせて回しているところ
 function tick(t){
   requestAnimationFrame(tick);if(t-last<45)return;const dt=Math.min(.2,(t-last)/1000);last=t;
   if(demo&&!ar&&!parked())stepDemo(dt);
   if(past?.play)stepPast(dt);
   if(veh&&shift){const f=1-Math.exp(-dt*3.2),d=Math.hypot(veh.x-veh.dx,veh.y-veh.dy);
     if(d>.03||Math.abs(Math.sin((veh.h-veh.dh)/2))>.004){if(d>120){veh.dx=veh.x;veh.dy=veh.y}veh.dx+=(veh.x-veh.dx)*f;veh.dy+=(veh.y-veh.dy)*f;veh.dh=turn(veh.dh,veh.h,f);dirty=true}
-    if(follow&&!busy&&!still()&&!ar){cam.x=veh.dx;cam.y=veh.dy;const R=headUp?-veh.dh:0;if(Math.abs(Math.sin((R-cam.rot)/2))>.002){cam.rot=turn(cam.rot,R,f);dirty=true}}
+    if(follow&&!busy&&!still()&&!ar){cam.x=veh.dx;cam.y=veh.dy;
+      if(!headUp){if(Math.abs(Math.sin(cam.rot/2))>.002){cam.rot=turn(cam.rot,0,f);dirty=true}}
+      else{const e=wrap(-veh.dh-cam.rot),a=Math.abs(e);spin=a>.16||spin&&a>.02;const m=(spin?1.1:.02)*dt;if(a>.002){cam.rot+=clamp(e*(1-Math.exp(-dt*2.6)),-m,m);dirty=true}} // 進む向きが上のとき、少しの蛇行では地図を回さない。9度より大きく向きが変わったら、合うまで回す
+    }
   }
   if(ar){drawAR();return}
   if(!dirty)return;dirty=false;
@@ -719,9 +734,10 @@ cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0016
 for(const n of['gesturestart','dblclick','contextmenu'])document.addEventListener(n,e=>{if(!e.target.closest?.('pre,input,textarea'))e.preventDefault()});
 function zoom(k,x,y){const a=x==null?null:toMap(x,y);cam.s=clamp(cam.s*k,.05,9);if(a&&(!follow||still())){const b=toMap(x,y);cam.x+=a[0]-b[0];cam.y+=a[1]-b[1]}dirty=true}
 function setFollow(v){follow=v&&!!veh;$('follow').classList.toggle('on',follow);if(follow&&cam.s<.6)cam.s=3.2;dirty=true}
+function upAs(v){headUp=!!v;spin=true;$('compass').classList.toggle('on',headUp)} // 選んだ向きは set.hu に覚えておき、次の作業もその向きで始める
 $('zin').onclick=()=>zoom(1.6);$('zout').onclick=()=>zoom(1/1.6);
 $('follow').onclick=()=>{if(still()){if(!past&&veh){cam.x=veh.x;cam.y=veh.y;dirty=true}else if(past?.at){past.free=false;cam.x=past.at.x;cam.y=past.at.y;dirty=true}return}if(!veh){toast(shift?'まだ位置を取得できていません':'作業を始めると自車の位置が出ます');return}setFollow(true)};
-$('compass').onclick=()=>{if(still()||!shift){cam.rot=0;dirty=true;return}headUp=!headUp;$('compass').classList.toggle('on',headUp);if(!headUp&&!follow)cam.rot=0;toast(headUp?'進む向きを上にします':'北を上にします');if(headUp)setFollow(true);stale=dirty=true};
+$('compass').onclick=()=>{if(still()||!shift){cam.rot=0;dirty=true;return}set.hu=!headUp;saveKV('set',set);upAs(set.hu);if(!headUp&&!follow)cam.rot=0;toast(headUp?'進む向きを上にします':'北を上にします');if(headUp)setFollow(true);stale=dirty=true};
 
 /* ---------- 画面上部と下部 ---------- */
 let nowAt=null; // いまいる場所の呼び名（無線で伝える名前）
@@ -849,7 +865,7 @@ function goHome(){
   const s=shift,on=groom,z=[...zlog];aim=null;setGroom(false);closeChunk();const L=chunks,n=seq;
   for(const k of L)db.delChunk(k.id);db.set('shift',null);if(zs)db.set('alt-'+s.id,null);leave();
   toast('はじめの画面に戻りました。始動の記録は消しました',()=>{ // 戻したのがまちがいなら、続きから始める
-    if(shift)return;closeSheet();shift=s;chunks=L;seq=n;zlog=z;zs=0;recover();saveShift();db.putChunks(L);layout();whole();goLive();if(on)setGroom(true)});
+    if(shift)return;closeSheet();shift=s;chunks=L;seq=n;zlog=z;zs=0;recover();saveShift();db.putChunks(L);layout();whole();upAs(set.hu);goLive();if(on)setGroom(true)});
 }
 function offSheet(){ // 走行中の画面からのシャットダウン
   const g=shedNow();sheet('シャットダウン',`${g?`<p class="shd"><span>格納</span><b>${esc(shedName(g))}</b></p>`:''}<p>${groom?'圧雪の記録も一緒に止めます。':''}押した時刻が日報に残ります。</p><button class="pri wide act" data-a="idle">終業のアイドルを始める<small>${mach.idle}分を数えて、止める時刻を知らせます</small></button><button class="wide act" data-a="off">いまエンジンを止める<small>休憩や給油で止めるとき</small></button>${oops()?'<button class="wide act" data-a="home">まちがえて始めた<small>始動を取り消して、はじめの画面に戻ります</small></button>':''}`,{short:true});
@@ -1171,10 +1187,10 @@ let scene='';const SCENE=['ebar','pbar','zbar','nbar','lbar','abar','ibar','star
 function whole(){fit([-2300,-1850,2300,2350],14);wholeAt=camKey()}
 function begin(sure){ // sure:どちらの日の分で始めるかを、確かめてある
   unlock();const e1=sure!==true&&early();if(e1){askDay(e1);return}autoPlan('go');const t=Date.now();shift={id:'s'+t,start:t,stat:{},memo:'',eng:[{on:t,v:mach.id}],idle:{k:'start',t,d:mach.idle},idles:[],fuel:[],use:[]};useOf(mach.id);chunks=[];cur=null;seq=0;gps=veh=lastPt=tail=gapQ=zg=null;zlog=[];zs=0;groom=false;recover();clockIn(shift);saveShift();
-  layout();whole();headUp=false;goLive();navigator.storage?.persist?.().catch(()=>{});
+  layout();whole();upAs(set.hu);goLive();navigator.storage?.persist?.().catch(()=>{});
   const s=shift;toast(`${hm(t)} 始動を記録しました`,()=>{if(shift===s&&oops())goHome()});
 }
-function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=zg=null;zlog=[];zs=0;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);recover();layout();whole()}
+function leave(){shift=null;chunks=[];cur=null;groom=false;gps=veh=lastPt=near=tail=gapQ=zg=null;zlog=[];zs=0;here=-1;stopGPS();lock?.release?.().catch(()=>{});lock=null;setFollow(false);upAs(false);recover();layout();whole()}
 function goLive(){startGPS();keepAwake();const w=setInterval(()=>{if(!shift||shift.demo)clearInterval(w);else if(veh){clearInterval(w);setFollow(true)}},300)}
 async function finish(rep=true){ // rep:続けて日報を開く。false なら、はじめの画面に戻る
   const next=s=>{if(rep)openReport(s);else{closeSheet();toast(s.demo?'デモを終えました':'終了しました。日報は「記録」から書けます')}};
@@ -2898,7 +2914,7 @@ function nipForm(T,i,old,keep){ // 用紙に書く内容を入れる。並びは
     if(['same','wadd','wdel','req','ck','call','cd'].includes(a)){save();again()}
   };
 }
-const VER=46; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
+const VER=47; // いま動いている版。公開するときに、sw.js の V と同じ数字になっているかを確かめる
 const newer=async()=>{try{const n=Math.max(0,...(await caches.keys()).map(k=>+(/^assetsu-(\d+)$/.exec(k)?.[1]||0)));return n>VER?n:0}catch(e){return 0}}; // もう届いていて、次に開いた時に入れ替わる版
 function setTab(keep){
   const sw=(a,v,n)=>`<button class="sw" role="switch" data-a="${a}" aria-checked="${v}" aria-label="${n}"></button>`;
@@ -3221,7 +3237,7 @@ function demoRun(){ // 圧雪を2時間ほど進めた状態を作る
   groom=true;run=t;runDist=0;const p=path[demo.i],q=path[demo.i+1];
   for(let i=Math.max(0,demo.i-60);i<demo.i;i++)paint(...path[i]);
   feed({x:p[0],y:p[1],acc:4,v:3,h:Math.atan2(q[0]-p[0],q[1]-p[1]),t:Date.now()});
-  layout();headUp=true;$('compass').classList.add('on');cam.s=3.2;cam.rot=-veh.h;setFollow(true);hud();
+  layout();upAs(true);cam.s=3.2;cam.rot=-veh.h;setFollow(true);hud();
 }
 function demoLists(t){
   const u=toXY(36.9216,138.4779);
@@ -3259,7 +3275,7 @@ function stepDemo(dt){
   if(d.e<.5)return;d.e=0;const p=d.path[d.i],q=d.path[d.i+1]||p,L=Math.hypot(q[0]-p[0],q[1]-p[1])||.01,f=d.f/L;
   feed({x:p[0]+(q[0]-p[0])*f,y:p[1]+(q[1]-p[1])*f,acc:4,v:3.1+Math.sin(Date.now()/4000)*.3,h:Math.atan2(q[0]-p[0],q[1]-p[1]),t:Date.now()});
 }
-function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=deep=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas,snow,zone,plus,notes,days,docs,lines}=real);setFleet(real.fleet);gps=veh=lastPt=near=tail=gapQ=null;here=-1;headUp=false;$('compass').classList.remove('on');setFollow(false);buildC();layout();whole()}
+function endDemo(){demo=null;aim=null;if(ar)closeAR();edit=past=pick=deep=ghost=null;groom=false;cur=null;shift=null;chunks=[];({set,cp,pins,hist,tasks,radio,areas,snow,zone,plus,notes,days,docs,lines}=real);setFleet(real.fleet);gps=veh=lastPt=near=tail=gapQ=null;here=-1;upAs(false);setFollow(false);buildC();layout();whole()}
 $('sgo').onclick=()=>framed?startDemo():begin();$('sdemo').onclick=startDemo;
 
 /* ---------- 起動 ---------- */
@@ -3285,7 +3301,7 @@ async function turnEW(){
   if(s?!s.oil:fl||ma){oilUp(fleet);saveKV('set',set);saveFleet()}
   pinMe();buildC();if(plans.filter(splitShed).length)savePlans();countPhoto().then(()=>{if(set.photo)getPhoto()});
   if(framed){$('sdemo').hidden=true;$('stext').textContent='この画面ではGPSを使えないため、見本の車両と走行で動きます。';layout();whole();return}
-  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
+  if(o){shift=o;shift.eng??=[{on:shift.start}];shift.idles??=[];shift.fuel??=[];shift.use??=[];for(const x of[...shift.eng,...shift.idles,...shift.fuel])x.v??=mach.id;useOf(eng().v);chunks=((await db.chunks(o.id))||[]).map(box);seq=chunks.reduce((m,k)=>Math.max(m,+k.id.split('-')[1]),0);zlog=[...(await db.get('alt-'+o.id))?.d||[]];zs=zlog.length;recover();layout();whole();upAs(set.hu);goLive();const was=shift.groom,on=goOn();hud();if(on)toast('圧雪の記録を続けています',()=>setGroom(false));else toast(`前回の作業の続きから始めます${was?'。圧雪は止めてあります':''}`)}
   else{layout();whole();autoPlan();setTimeout(weighNew,4000);hello()}
   if('serviceWorker'in navigator&&location.protocol==='https:'||location.hostname==='localhost'){
     const sw=navigator.serviceWorker,had=!!sw?.controller,reg=()=>sw?.register('sw.js').catch(()=>{});if(document.readyState==='complete')reg();else addEventListener('load',reg,{once:true}); // 圏外の用意は、画面とアイコンの絵が届いてから始める
