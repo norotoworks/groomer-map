@@ -120,11 +120,9 @@ mark{background:var(--red);color:var(--onred);border-radius:6px;padding:1px 7px;
 #iend button{min-height:60px;padding:8px 6px;border-radius:18px}#iend b{display:block;font-size:17px;line-height:1.35}#iend small{display:block;font-size:13px;line-height:1.35;font-weight:500;color:var(--soft)}#iend.big button{min-height:84px;border-radius:20px}#iend.big b{font-size:20px;font-weight:800}#igo:not([hidden])+#iend{margin-top:8px}
 #irow{display:flex;flex-wrap:wrap;justify-content:center;gap:0 8px}#irow>*{white-space:nowrap;padding-inline:10px}
 
-/* 下から出る画面 */
+/* 地図の前に出る画面。どれも、画面いっぱいに開く */
 #shade{position:fixed;inset:0;background:var(--shade);z-index:3}
-#sheet{position:fixed;left:0;right:0;bottom:0;margin:auto;max-width:720px;height:82%;background:var(--panel);border-radius:26px 26px 0 0;display:flex;flex-direction:column;z-index:4;overflow:hidden}
-#sheet.short{height:auto;max-height:88%}
-#sheet.full{height:100%;max-height:none;border-radius:0;padding-top:var(--t)}
+#sheet{position:fixed;left:0;right:0;bottom:0;height:100%;padding-top:var(--t);background:var(--panel);display:flex;flex-direction:column;z-index:4;overflow:hidden}
 #sfind{margin-left:auto;flex:none;height:52px;min-height:0;padding:0 14px;display:flex;align-items:center;gap:7px;font-size:16px}#sfind svg{width:22px;height:22px}#sfind[aria-pressed=true]{background:var(--sel);color:var(--onsel)}#stime:not([hidden])+#sfind{margin-left:8px}
 #shtop{display:flex;align-items:center;justify-content:space-between;padding:14px calc(var(--r) + 10px) 6px calc(var(--l) + 20px)}
 #shead{font-size:22px;line-height:1.25;font-weight:800;word-break:keep-all;overflow-wrap:anywhere}
@@ -352,9 +350,8 @@ html,body{background:var(--ch)}html.and,html.and body{overscroll-behavior:none}@
  #start #splan{margin-top:3px;padding:2px 12px 3px;display:flex;align-items:baseline;gap:10px;border-radius:7.5px;border-image:var(--x-lcs) 60 64 52 70/30px 32px 26px 35px/7px 9.75px 8.5px 9.5px repeat}#splan span{flex:none;font-size:12px;white-space:nowrap}#splan b{font-size:15px;-webkit-line-clamp:1}#splan i{display:none}#start #smach{gap:18px;margin-top:11px}#smach .lcd{padding:1px 8px 2px;display:flex;align-items:baseline;justify-content:space-between;gap:4px}#smach .lcd span{flex:none;font-size:11px;white-space:nowrap;letter-spacing:-.02em}#smach .lcd b{font-size:12px;white-space:nowrap}#smach em{font-size:17.5px;margin:0 1px}#smach b small{display:none}#start #stext{font-size:12.5px;margin:0 2px}#start #stext:not([hidden])~#smach{margin-top:11px}#start #smach>span:only-child{padding-block:4px;font-size:13px}
  #start #snav{margin-top:11px;padding-block:5px;gap:9px}#start #snav button{min-height:37px;padding:2px 0;gap:0;font-size:12px}#snav svg{width:19px;height:19px}#sbay{gap:8px;padding-block:5px}#start .srow{--ia:5px;--ib:21px;--ic:5px}#start .srow>*{min-height:31px;font-size:12.5px;line-height:1.1;padding-block:1px}}
 
-/* ---------- 液晶の画面（メニューの6つと、下から出る画面） ---------- */
-#sheet{--pt:14px;--pi:14px;background:var(--chs);box-shadow:inset 0 1.5px 0 var(--h1),0 -14px 34px rgba(0,0,0,.6);border-radius:20px 20px 0 0}
-#sheet.full{--pt:8px;--pi:10px;max-width:none;box-shadow:none}#sheet.full::before{content:"";position:absolute;inset:0 0 auto;height:calc(var(--t) + 52px);background:linear-gradient(rgba(0,0,0,.42),transparent);pointer-events:none}
+/* ---------- 液晶の画面（メニューの6つと、地図の前に出る画面） ---------- */
+#sheet{--pt:8px;--pi:10px;background:var(--chs)}#sheet:not(.dense,.tb){--pt:13px;--pi:13px}#sheet::before{content:"";position:absolute;inset:0 0 auto;height:calc(var(--t) + 52px);background:linear-gradient(rgba(0,0,0,.42),transparent);pointer-events:none}
 /* 中の部品は、下の変数だけで液晶の色になる。画面の端のよけ幅は、液晶の外側で取ってある */
 #slcd{--b:0px;--l:0px;--r:0px;--bg:#030910;--panel:var(--l0);--raise:#0f2536;--high:#15344a;--line:var(--ll);--ink:var(--li);--soft:var(--ls);--snow:#dcebf5;--rib:#a9c4d8;
  position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}#sheet>#slcd{background:var(--l0)}
@@ -362,8 +359,8 @@ html,body{background:var(--ch)}html.and,html.and body{overscroll-behavior:none}@
 [data-m=night] #slcd{--bg:#050301;--raise:#21160c;--high:#342312;--snow:#b08a60;--rib:#8d6d4a}
 #sbody{border-radius:7px}
 #slcd::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;border-radius:inherit;box-shadow:inset 0 5px 10px rgba(0,0,0,.6),inset 0 0 0 1px rgba(0,0,0,.8);background:radial-gradient(120% 46% at 98% -8%,var(--gr),transparent)}
-#shtop{position:relative;gap:12px;padding:10px calc(var(--r) + 13px) 7px calc(var(--l) + 16px)}.full #shtop{padding-block:2px 3px}#shead{color:var(--ki);text-shadow:0 2px 2px rgba(0,0,0,.75),0 -1px 0 rgba(255,255,255,.08)}
-#sheet #sclose{flex:none;width:52px;height:40px;min-height:0;margin:3px 0 7px}#sheet #sfind{height:40px;margin-block:3px 7px}
+#shtop{position:relative;gap:12px;padding:2px calc(var(--r) + 13px) 3px calc(var(--l) + 16px)}#shead{color:var(--ki);text-shadow:0 2px 2px rgba(0,0,0,.75),0 -1px 0 rgba(255,255,255,.08)}
+#sheet #sclose{flex:none;width:52px;height:40px;min-height:0;margin:3px 0 7px}#swarn{display:none}.hz #shtop>:is(#shead,#stime){display:none}.hz #swarn{display:grid;align-content:center;flex:1 1 auto;min-width:0;height:46px;margin:1px 0 3px -5px;padding:0 12px;border-radius:8px;background:var(--alert);color:var(--onw);line-height:1.25}#swarn b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#swarn span{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}#sheet #sfind{height:40px;margin-block:3px 7px}
 #stime{border-radius:6px;color:var(--la);background:var(--l0);box-shadow:inset 0 2px 5px rgba(0,0,0,.7),0 0 0 3px var(--bz),0 0 0 4px var(--h2)}
 /* 下の物理ボタン。はじめの画面と同じ台に付いていて、開いている画面のランプがつく */
 #sheet.tb>#slcd{margin-bottom:14px}
@@ -384,8 +381,8 @@ button:where(#slcd button:not(.row,.link,.chk,.sw,.seg *,.danger,.pri,.ask)),.bt
 #slcd :is(.meter i,.mb){height:10px;border-radius:2px;background:none;-webkit-mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px);background:var(--high)}#slcd :is(.meter b,.mb b){background:var(--la)}
 #slcd :is(pre,.qbox,.paper,.gpic,.gno,.strip){border-radius:8px}#slcd #lkbar>div{border-radius:8px}
 #slcd .nf{color:var(--warn);font-weight:600;font-size:14px;white-space:nowrap}#slcd .chk{border-radius:8px;border-color:var(--tl);box-shadow:inset 0 0 12px var(--tg)}#slcd .chk[aria-checked=true]{border-color:var(--sel);box-shadow:var(--lit)}#slcd .dh,#slcd #rlist h3{border-radius:5px}#slcd #dbar button{border-radius:8px}
-@media(orientation:landscape) and (max-height:520px){#sheet:not(.full){height:96%}#sheet.tb{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto}.tb #shtop{grid-column:1/-1}#sheet.tb>#slcd{margin-right:12px;margin-bottom:max(10px,var(--sb) - 11px)}#tabs{grid-template-columns:repeat(2,64px);grid-auto-rows:minmax(0,1fr);gap:8px;align-self:stretch;margin:0 0 max(6px,var(--b) - 13px);padding:7px calc(var(--r) + 12px) 7px 10px}#sheet #tabs button{min-height:40px}}
-@media(max-width:359px){#sheet.full{--pi:7px}#sheet>#slcd{margin-inline:9px}#shtop{padding-inline:13px 11px}#tabs{gap:8px;padding-inline:9px}#sheet #tabs button{font-size:11.5px}}
+@media(orientation:landscape) and (max-height:520px){#sheet.tb{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto}.tb #shtop{grid-column:1/-1}#sheet.tb>#slcd{margin-right:12px;margin-bottom:max(10px,var(--sb) - 11px)}#tabs{grid-template-columns:repeat(2,64px);grid-auto-rows:minmax(0,1fr);gap:8px;align-self:stretch;margin:0 0 max(6px,var(--b) - 13px);padding:7px calc(var(--r) + 12px) 7px 10px}#sheet #tabs button{min-height:40px}}
+@media(max-width:359px){#sheet{--pi:7px}#sheet>#slcd{margin-inline:9px}#shtop{padding-inline:13px 11px}#tabs{gap:8px;padding-inline:9px}#sheet #tabs button{font-size:11.5px}}
 @media(max-height:600px) and (orientation:portrait){#sheet #tabs button{min-height:42px;padding-block:6px 2px}#tabs svg{width:20px;height:20px}#rseg button{min-height:40px}}
 
 /* ---------- アイドルの画面：赤いボタンの所が、残り時間の丸い液晶になる ---------- */
@@ -511,7 +508,6 @@ button:where(:is(#ebar,#pbar,#zbar,#nbar,#lbar,#abar) button:not(.row,.link,.seg
  #idue{font-size:13px;padding-block:5px}#ittl{font-size:17px}#isub{font-size:13px}#ihead{margin-top:2px}#ihead button{min-height:44px}
  #ibar .trio button{min-height:44px;padding-block:1px}#iplan button{min-height:44px;padding-block:1px;display:flex;justify-content:space-between;align-items:center;gap:8px}#iplan b{font-size:16px;white-space:nowrap}
  #iact{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;align-items:center}#igo{min-height:52px;font-size:16px;padding-inline:6px}#irow{gap:0}#irow>*{min-height:36px;font-size:14px;padding:2px 8px}#iact.off>*{grid-column:1/-1}#iact.off #iend{margin:0}#iact #iend button{min-height:50px;padding-block:4px}#iact #iend.big button{min-height:64px}
- #sheet{height:96%}#sheet.short{max-height:96%}
 }
 /* 横向きで幅がせまいときは、標高を隠して、呼び名を出す */
 @media(orientation:landscape) and (max-height:520px) and (max-width:720px){#now.pl~#meters>div:nth-child(2){display:none}}

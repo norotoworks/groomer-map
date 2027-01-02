@@ -157,6 +157,17 @@ function ink(q){ // その枠の中に、何か書いてあるか。紙より暗
     if(n>.008*V.length&&y1-y0>.22*N&&x1-x0>.06*N&&!((x0<2||x1>N-3)&&x1-x0<.14*N))return true} // 端に沿った細い縦のかたまりは罫線
   return false;
 }
+function boxed(q){ // 時刻を四角で囲んであるとき、囲みのたて線を「1」と読んでいないか（「2:30」が「12:30」になる）。いちばん左の字が「1」の形でなく、その左に、字より長いたて線があれば true
+  const h=q.h,x0=-q.w/2-1.05*h,k=Math.min(1.5,640/(q.w+1.3*h)),W=Math.round((q.w+1.3*h)*k),H=Math.round(2.5*h*k),c=Math.cos(q.a),s=Math.sin(q.a),V=new Float32Array(W*H),C=new Float32Array(W*H),I=new Float64Array((W+1)*(H+1)),D=new Uint8Array(W*H),S=[];
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const u=x0+(i+.5)/k,v=((j+.5)/H-.5)*2.5*h,o=(clamp(Math.round(q.y+u*s+v*c),0,im.h-1)*im.w+clamp(Math.round(q.x+u*c-v*s),0,im.w-1))*4,a=im.px[o],b=im.px[o+1],d=im.px[o+2],n=j*W+i;V[n]=.3*a+.6*b+.1*d;C[n]=(Math.max(a,b,d)-Math.min(a,b,d))/Math.max(a,b,d,1);I[(j+1)*(W+1)+i+1]=V[n]+I[j*(W+1)+i+1]+I[(j+1)*(W+1)+i]-I[j*(W+1)+i]}
+  const e=Math.max(3,Math.round(.45*h*k)),cm=med(C);for(let j=0;j<H;j++)for(let i=0;i<W;i++){const a=Math.max(0,i-e),b=Math.min(W,i+e+1),y=Math.max(0,j-e),z=Math.min(H,j+e+1),m=(I[z*(W+1)+b]-I[y*(W+1)+b]-I[z*(W+1)+a]+I[y*(W+1)+a])/((b-a)*(z-y));D[j*W+i]=V[j*W+i]<.9*m?1:0} // まわりの明るさと比べて、線のある所を拾う。影やしわは拾わない
+  const E=D.map((d,n)=>d||C[n]>cm+.05?1:0); // 色の付いた線は、薄くても拾う
+  for(let t=0;t<D.length;t++){if(!D[t])continue;D[t]=0;const Q=[t],b={n:0,x0:W,x1:0,y0:H,y1:0};while(Q.length){const e=Q.pop(),x=e%W,y=(e-x)/W;b.n++;b.x0=Math.min(b.x0,x);b.x1=Math.max(b.x1,x);b.y0=Math.min(b.y0,y);b.y1=Math.max(b.y1,y);for(let v=-1;v<2;v++)for(let u=-1;u<2;u++){const X=x+u,Y=y+v;if(X>=0&&X<W&&Y>=0&&Y<H&&D[Y*W+X]){D[Y*W+X]=0;Q.push(Y*W+X)}}}
+    b.w=b.x1-b.x0+1;b.h=b.y1-b.y0+1;if(b.n>.3*h*k&&b.h>.25*h*k&&b.y0<H/2&&b.y1>H/2&&b.h<.95*h*k&&b.w<1.5*h*k)S.push(b)}
+  const N=S.filter(b=>(b.x0+b.x1)/2/k+x0>-.42*q.w&&(b.x0+b.x1)/2/k+x0<.5*q.w);if(N.length<2)return false;const dh=med(N.map(b=>b.h)),g=S.filter(b=>b.h>.6*dh&&b.h<1.3*dh&&b.x1/k+x0>-.5*q.w).sort((a,b)=>a.x0-b.x0)[0];if(!g||g.w<.42*g.h)return false;
+  let L=new Uint16Array(g.x0),top=0;for(let j=0;j<H;j++){const M=new Uint16Array(g.x0);for(let i=0;i<g.x0;i++)if(E[j*W+i]){M[i]=1+Math.max(L[i],L[i-1]||0,L[i+1]||0);top=Math.max(top,M[i])}L=M} // 少し傾いていても、上から下へ続いている線の長さ
+  self.dbgBox?.({k,h:h*k,dh,g,top,W,H,cm});return top>1.3*dh;
+}
 const HM=t=>{t=t.normalize('NFKC');const m=/(?<!\d)(\d{1,2})\s*[:;.,・'’]\s*([0-5]\d)/.exec(t)||/(?<!\d)(\d{1,2})([0-5]\d)\s*(?=時)/.exec(t),h=m||/(?<!\d)(\d{1,2})\s*時\s*(半)?/.exec(t);return h&&+h[1]<24&&!(m&&h[2]%5)?`${+h[1]}:${m?h[2]:h[2]?'30':'00'}`:''};
 async function bent(q,V){ // 「2:90」のように、ありえない分に読めたとき。その字の所で、0から5のうち、はっきりいちばんありそうな数字をとる
   const S=new Map();let n=0,key='';for(const[a,b,c]of V){const v=await read({...q,w:q.w*a,h:q.h*b,y:q.y+c*q.h}),m=/(?<!\d)(\d{1,2})\s*[:：;.,・]\s*[6-9]([05])(?!\d)/.exec(v.s),k=m&&+m[1]<24?m[1]+':?'+m[2]:'';if(!k||key&&k!==key)continue;key=k;n++;const i=v.at[m.index+m[0].length-2][1];for(const d of'012345')S.set(d,(S.get(d)||0)+Math.log(Math.max(v.p[i*v.N+ids.get(d)],1e-7)))}
@@ -167,7 +178,7 @@ async function clock(L){ // 出勤の時刻。頭に「?」が付くのは、確
   const D=L.find(q=>/日/.test(q.s)),x0=D?D.x+D.w*.2:-1e9,F=L.filter(q=>q.x>(D?D.x:L[0].x)&&/[出勤]/.test(q.s)&&!/勤怠/.test(q.s)),E=F.find(q=>/出/.test(q.s))||F.at(-1),near=E?L.filter(q=>q!==E&&q!==D&&q.x>x0&&q.x<E.x&&Math.abs(q.y-E.y-(q.x-E.x)*Math.tan(E.a))<1.1*E.h&&/\d/.test(q.s)):L.filter(q=>q!==D&&q.x>x0&&/\d\s*[:;.：]\s*\d/.test(q.s));
   let dim='';for(const q of[E,...near].filter(q=>q&&/\d/.test(q.s))){const f=s=>q!==E&&/^\D{0,1}\d{1,4}\D{0,1}$/.test(s.normalize('NFKC'))?s+'時':s,t=HM(f(q.s)),v=t&&q.c>.86?t:await vote(q,V,f);if(!v){dim||=await bent(q,V);continue}
     const l=[];for(const e of[.45,.7,.95]){const r={...q,w:q.w+e*q.h,x:q.x-e*q.h/2*Math.cos(q.a),y:q.y-e*q.h/2*Math.sin(q.a)};l.push(HM(f((await read(r)).s)))}const u=l.find(t=>t&&t!==v&&l.filter(x=>x===t).length>1); // 「16:00」の1が離れていて、「6:00」だけを囲むことがある。左へ広げて読み直す
-    return!u||u.length<v.length?v:u.endsWith(v)?u:''} // 「3」や「300」だけの枠は、続く「時」を補って読む
+    const z=!u||u.length<v.length?v:u.endsWith(v)?u:'';return/^1\d:/.test(z)&&boxed(q)?z.slice(1):z} // 「3」や「300」だけの枠は、続く「時」を補って読む
   if(dim)return'?'+dim;if(!E)return'';const w=4.6*E.h,q={x:E.x-(E.w/2+w/2-.2*E.h)*Math.cos(E.a),y:E.y-(E.w/2+w/2-.2*E.h)*Math.sin(E.a),w,h:1.25*E.h,a:E.a}; // 薄くて見つからなかったときは、あるはずの場所を読む
   return ink(q)&&!/\d/.test(E.s)?vote(q,V.slice(0,3),s=>/時/.test(s)?s:s+'時'):'';
 }
